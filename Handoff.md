@@ -1,4 +1,4 @@
-# Current state — 2026-11-19
+# Current state — 2026-11-23
 
 **The goal:** Codex hands a task to a worker (Vibe 3.1.2 or later; agy 1.5.8 or later, experimental), the worker reviews or implements it, and it works well every time: stable, fault tolerant, resilient, flexible and efficient. This page holds only what works, what does not, and what is next; the reasons and the order of work are in the [development strategy](planning/development-strategy.md).
 
@@ -64,7 +64,9 @@ Tested the installed 2.2.2 archive from `093cee5` with Vibe 3.1.3 and `mistral-m
 
 ## Next
 
-The order of work and the failure behind each step are in the [development strategy](planning/development-strategy.md#what-we-work-on). Written and tested here with the fake worker on 2026-11-20, none of it run on a worker yet:
+**Direction (owner, 2026-11-23):** 2.2.2 ships now, and in 2.2.3 the supervisor repairs what it can prove safe. The order of work and the reason for each step are in the [development strategy](planning/development-strategy.md#what-we-work-on); [who repairs what](planning/development-strategy.md#who-repairs-what) lists each repair and whether a worker has shown it.
+
+In the 2.2.2 build and tested with the fake worker only, except the records, which the 2026-11-21 trial showed:
 
 - an edit keeps its audited writes after a late provider failure (`stop_reason: provider_error`), for `backend_error`, `incomplete_stream` and `rate_limit` with no HTTP status or a 5xx, 408, 409, 425 or 429;
 - records with the duration, cached tokens, tool kinds, error, warnings and retry notices;
@@ -79,39 +81,45 @@ The order of work and the failure behind each step are in the [development strat
 
 **Antigravity 1.5.11 (2026-11-21).** Manual no-inference preparation passed with the documented skip-permissions configuration. Strict mode still failed to execute the allowed control read. Hosted testing was blocked at readiness by a missing Google API key; automatic refresh on upgrade was not tested. [Evidence](research/evidence/agy-1511-preparation-20261121/README.md)
 
-### On the worker machine, on a build from the current `main`
+### On the worker machine
 
-Record every run with `quality-pack.mjs record` and commit the records under `research/evidence/`. A new build needs its `prepare check --kit` once.
+Record every run with `quality-pack.mjs record` when it happens and commit the records under `research/evidence/`; a saved run is not there later. A new build needs its `prepare check --kit` once, until 2.2.3 prepares it by itself.
 
-1. **The wire code of the stall.** Export the failed stock-export sample of 2026-11-19 (the record `next-6`) and report `error.details.error_code`. The new rule keeps an edit only for `backend_error`, `incomplete_stream` and `rate_limit`; if the stall arrived with another code, say so before anything else.
-2. **Preparation and the pack.** `prepare check`, then the four existing tasks once each. No task may get worse; the records now show seconds, cached tokens and tool kinds.
-3. **The hard edit with the new brief, five times.** Record the hidden-test result of each. The earlier brief passed 3 of 5 on its patch and 2 of 5 end to end. Change nothing else in this set.
-4. **A stall after the writes.** When one happens in step 3, the run must end `completed` with `stop_reason: provider_error`, a warning naming the provider code, and a verification that ran. It cannot be forced; report it when it is seen. Also report how long each stall lasted, and whether a thinking-`high` review is ever cut at the 120-second idle wait.
-5. **Thinking for edits, its own five runs.** Set `vibe_edit_thinking = "high"`, restart, let readiness re-prepare, and run the hard edit five times. Compare the pass rate, tokens and seconds with step 3. Remove the setting afterwards.
-6. **One delegation through Codex itself,** a review and an edit, once on the build from `719e21c` and once on this one, with the skill and the agent file of each: note whether the skill loads, the approval prompts, and the tool timeout in force. `doctor` should report the registration items. This is the test for the skill changes and for the read-only mark on `vibe_status`.
-7. **After the next Vibe update:** the refresh warning should name any setting the new version added or removed.
-8. **Still open:** `install_unsettled` during an in-flight Vibe upgrade, and re-preparation on a newer agy.
+1. **The release archive.** Build 2.2.2 with `package:rc` from the release commit, install it, run `prepare check --kit` and the four pack tasks once each, and report the candidate hash and the checksums. Do this before the tag (owner, 2026-11-23): that archive is the one that is published, so keep `release/` as built.
+2. **One delegation through Codex itself,** a review and an edit, before anything else: once with the skill and the agent file from `719e21c` and once with the released ones. Note whether the skill loads, the approval prompts and the tool timeout in force; `doctor` should report the registration items. This is the test for the skill changes and for the read-only mark on `vibe_status`.
+3. **The hard edit with the new brief, five times.** Record the hidden-test result of each and give every rejection its cause. The earlier brief passed 3 of 5 on its patch and 2 of 5 end to end. Change nothing else in this set.
+4. **Thinking for edits, its own five runs.** Set `vibe_edit_thinking = "high"`, restart, let readiness re-prepare, and run the hard edit five times. Compare the causes, the pass rate, tokens and seconds with step 3. Remove the setting afterwards.
+5. **Whenever they happen:**
+   - a stall after an edit's writes: the run must end `completed` with `stop_reason: provider_error`, a warning naming the provider code, and a verification that ran. Report the code and how long each stall lasted. The saved run of the 2026-11-19 sample is gone, so this is the first chance to see the code;
+   - a compaction, and how the run ended;
+   - the refresh warning after a Vibe update, which should name any setting the new version added or removed;
+   - a readiness call while a Vibe update is still installing (`install_unsettled`);
+   - a thinking-`high` review cut at the 120-second idle wait.
+6. **On a 2.2.3 build, each repair once:** an install with no `prepare check` goes `VSUP_PREPARING` and then eligible; so does a fresh data directory with no manifest; the Keychain key renamed and then restored goes blocked and then eligible with no restart (note any macOS dialog); then the pack.
+7. **agy, once a Google key is on the machine:** preparation, the pack on 1.5.11, an agy update to show the refresh, and one invalid-key run kept as the sample for classifying its failures.
 
 Copy-rules stays open in the owning project: carry forward the undefined digest reference, the missing snapshot parent and the stdout/stderr assertion, reproduce the documented command and run the focused tests before acceptance.
 
 ### Development still to do
 
-1. **Release 2.2.2** once steps 1 to 4 above have run.
-2. **A worker rule that spellings agree** where an option, key or field is defined, parsed and used, as its own five-run set after the brief's.
-3. **The correction's turn budget,** once a record shows where its 25 turns went.
-4. **The skill's templates and correction procedure as reference files,** after the delegation through Codex.
-5. **agy preparation runs the run's own audit:** the stream-shape probe requires a call ID or arguments for every executed call and verifies write-tool ledger reconciliation rules so stream changes fail at `prepare check`, before any inference.
-6. **agy diagnostics and strict mode:** keep the whole remedy line from stderr, read the tool list from agy's real `init` shape, and find the allow-rule form agy accepts, so two gates stand instead of one.
-7. **Owner:** ask GitHub Support to purge the pre-rewrite commits ([rewrite notes](research/history-rewrite-2026-11-04.md)).
+The order and the reason for each step are in the [development strategy](planning/development-strategy.md#what-we-work-on).
 
-### From the architecture review of 2026-11-18: candidates, order not decided
+1. **Release 2.2.2 now** (owner, 2026-11-23), from the build tested on 2026-11-21. The order: the release commit dates the changelog; the worker builds, prepares and runs the pack on that commit's archive (step 1 above) and reports its hash and checksums; then, on the owner's word, that same archive is tagged and published from the worker machine.
+2. **2.2.3, the supervisor repairs what it can prove safe,** one commit each: preparation requires the hook and skill counts a run requires; readiness prepares a new build and a fresh install by itself; any bundled Vibe skill is accepted by its origin (the owner's decision on ADR 0006); readiness finds the Vibe key in the Keychain; a retryable failure carries the wait and the authorize command, and the coordinator retries it once.
+3. **A worker rule that spellings agree** where an option, key or field is defined, parsed and used, as its own five-run set after the brief's.
+4. **The correction's turn budget,** once a record shows where its 25 turns went.
+5. **The skill's templates and correction procedure as reference files,** after the delegation through Codex.
+6. **agy preparation runs the run's own audit,** and agy's whole remedy line is kept; then strict mode, so two gates stand instead of one.
+7. **Only the owner can:** confirm the 2.2.2 tag and publication; restart Codex after installing a build; put a Google key on the worker machine; decide the bundled-skill change; ask GitHub Support to purge the pre-rewrite commits ([rewrite notes](research/history-rewrite-2026-11-04.md)).
 
-Three read-only reviews of `a035d77`: what the worker decides for the supervisor, what Codex is told when a run fails, and setup. The reviewers reported each line with file references in this repository or in the Vibe 3.1.3 source; not every line was read a second time, and the ones marked inferred were not confirmed. Crash recovery, locks and run state were not re-reviewed, and agy's own defaults were not reached.
+### From the architecture review of 2026-11-18: now the 2.2.3 work
+
+Three read-only reviews of `a035d77`: what the worker decides for the supervisor, what Codex is told when a run fails, and setup. The reviewers reported each line with file references in this repository or in the Vibe 3.1.3 source; not every line was read a second time, and the ones marked inferred were not confirmed. Crash recovery, locks and run state were not re-reviewed, and agy's own defaults were not reached. Four of the five findings below are steps of 2.2.3; agy's classification waits for a real failed run to copy from.
 
 - **A sixth bundled skill fails every preparation.** The read-back compares five names, although `disabled_skills` already keeps all of them from the model.
 - **The preparation check is laxer than a run** on a missing hook or skill count.
 - **agy has no auth, quota or rate classification** of its own failures (reported by the review, not re-read).
-- **The Vibe key in the macOS Keychain is checked only at a start,** after the grant; agy's key is checked at readiness.
+- **The Vibe key in the macOS Keychain is checked only at a start;** agy's key is checked at readiness. The review said "after the grant"; the start's admission check refuses a missing key with `attempt_consumed: false`, so the grant stays unspent and the cost is one authorization and one refused start.
 - **`prepare check` requires `--kit`** although the script ships in the package, and the readiness blocker prints a placeholder for the kit path. The first `pin-manifest` is manual as well.
 
 ## Build, install and prepare
