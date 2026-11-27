@@ -247,10 +247,31 @@ describe('manifest format', () => {
       expect(() => parsePinManifest(JSON.stringify(value))).toThrow(expect.objectContaining({ reason: 'manifest-invalid' }));
     }
     expect(() => parsePinManifest('{')).toThrow(expect.objectContaining({ reason: 'manifest-invalid' }));
-    await expectReason(loadPinManifest(path.join(scratch, 'absent.json')), 'manifest-unreadable');
     const big = path.join(scratch, 'big.json');
     await writeFile(big, serializePinManifest(good));
     await expectReason(loadPinManifest(big, { maxManifestBytes: 10 }), 'manifest-unreadable');
+  });
+
+  it('tells a manifest that does not exist from one that exists but cannot be used', async () => {
+    await expectReason(loadPinManifest(path.join(scratch, 'absent.json')), 'manifest-missing');
+    await expectReason(loadPinManifest(path.join(scratch, 'no-such-directory', 'absent.json')), 'manifest-unreadable');
+    const dangling = path.join(scratch, 'dangling.json');
+    await symlink(path.join(scratch, 'nowhere.json'), dangling);
+    await expectReason(loadPinManifest(dangling), 'manifest-unreadable');
+    const directory = path.join(scratch, 'directory.json');
+    await mkdir(directory);
+    await expectReason(loadPinManifest(directory), 'manifest-unreadable');
+    const invalid = path.join(scratch, 'invalid.json');
+    await writeFile(invalid, '{');
+    await expectReason(loadPinManifest(invalid), 'manifest-invalid');
+  });
+
+  it('reports a manifest as missing when its directory is reached through a symbolic link', async () => {
+    const real = path.join(scratch, 'real-state');
+    await mkdir(real);
+    const linked = path.join(scratch, 'linked-state');
+    await symlink(real, linked);
+    await expectReason(loadPinManifest(path.join(linked, 'absent.json')), 'manifest-missing');
   });
 });
 

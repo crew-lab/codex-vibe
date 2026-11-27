@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { digest } from '../../src/acceptance/schema.js';
-import { prepareCommand } from '../../src/cli/prepare.js';
+import { parsePrepareArguments, prepareCommand } from '../../src/cli/prepare.js';
 import { DEFAULT_CONFIG } from '../../src/config/defaults.js';
 import { candidateIdentity, packageRoot, preparationIdentity, readPreparationFacts, receiptPath } from '../../src/preparation/evidence.js';
 import { acquirePreparationLock } from '../../src/preparation/lock.js';
@@ -66,7 +66,19 @@ describe('runPreparation', () => {
     await runPreparation({ config, configPath, dataDir: root, stderr: 'ignore', conformanceScript: script });
     const receipt = JSON.parse(await readFile(receiptPath(config), 'utf8')) as Record<string, unknown>;
     expect(receipt).not.toHaveProperty('origin');
+    expect(receipt).not.toHaveProperty('kit');
     expect(receipt).not.toHaveProperty('previous_worker_version');
+  });
+
+  it('records which script made the receipt, and reads receipts written before that field', async () => {
+    const { root, configPath, script, config } = await fixture(PASSING_CHILD);
+    for (const kit of ['packaged', 'verified'] as const) {
+      await runPreparation({ config, configPath, dataDir: root, stderr: 'ignore', conformanceScript: script, kit });
+      expect(JSON.parse(await readFile(receiptPath(config), 'utf8'))).toMatchObject({ result: 'passed', kit });
+      expect(await readPreparationFacts(config)).toMatchObject({ status: { status: 'passed' }, kit });
+    }
+    await runPreparation({ config, configPath, dataDir: root, stderr: 'ignore', conformanceScript: script });
+    expect(await readPreparationFacts(config)).toMatchObject({ status: { status: 'passed' } });
   });
 
   it('refuses a previous worker version the receipt could not hold before writing anything', async () => {
@@ -143,17 +155,42 @@ describe('preparation lock', () => {
   });
 });
 
+async function kitDirectory(root: string, candidate?: string): Promise<string> {
+  const kit = path.join(root, 'kit'); await mkdir(kit, { mode: 0o700 });
+  const script = path.join(kit, 'v2-conformance-check.mjs');
+  await copyFile(path.join(packageRoot, 'scripts/v2-conformance-check.mjs'), script);
+  await writeFile(path.join(kit, 'manifest.json'), JSON.stringify({ schema_version: 1, version: 'fixture', candidate_sha256: candidate ?? await candidateIdentity(), script_sha256: digest(await readFile(script)) }), { mode: 0o600 });
+  return kit;
+}
+
 describe('prepare check', () => {
-  it('refuses with one line while another preparation holds the lock', async () => {
+  it('needs --config and takes --kit only as an option', () => {
+    expect(parsePrepareArguments(['check', '--config', '/c.toml'])).toEqual({ configPath: '/c.toml' });
+    expect(parsePrepareArguments(['check', '--kit', '/kit', '--config', '/c.toml'])).toEqual({ configPath: '/c.toml', kitDirectory: '/kit' });
+    expect(() => parsePrepareArguments(['check', '--kit', '/kit'])).toThrow(/config is required/);
+    expect(() => parsePrepareArguments(['check'])).toThrow(/config is required/);
+    expect(() => parsePrepareArguments(['check', '--config', '/c.toml', '--config', '/d.toml'])).toThrow(/Invalid preparation arguments/);
+    expect(() => parsePrepareArguments(['check', '--other', 'x', '--config', '/c.toml'])).toThrow(/Invalid preparation arguments/);
+    expect(() => parsePrepareArguments(['run', '--config', '/c.toml'])).toThrow(/^Usage: prepare check --config <file> \[--kit <directory>\]$/);
+  });
+
+  it('refuses with one line while another preparation holds the lock, with and without a kit', async () => {
     const { root, configPath, config } = await fixture(PASSING_CHILD);
-    const kit = path.join(root, 'kit'); await mkdir(kit, { mode: 0o700 });
-    const script = path.join(kit, 'v2-conformance-check.mjs');
-    await copyFile(path.join(packageRoot, 'scripts/v2-conformance-check.mjs'), script);
-    await writeFile(path.join(kit, 'manifest.json'), JSON.stringify({ schema_version: 1, version: 'fixture', candidate_sha256: await candidateIdentity(), script_sha256: digest(await readFile(script)) }), { mode: 0o600 });
+    const kit = await kitDirectory(root);
     const held = await acquirePreparationLock(config, root);
     try {
-      await expect(prepareCommand(['check', '--kit', kit, '--config', configPath])).rejects.toThrow(new RegExp(`^A preparation is already running \\(pid ${process.pid}\\); wait for it to finish, then run prepare check again\\.$`));
+      for (const args of [['check', '--kit', kit, '--config', configPath], ['check', '--config', configPath]]) {
+        await expect(prepareCommand(args)).rejects.toThrow(new RegExp(`^A preparation is already running \\(pid ${process.pid}\\); wait for it to finish, then run prepare check again\\.$`));
+      }
       await expect(stat(receiptPath(config))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally { await held.release(); }
+  });
+
+  it('refuses a kit made for another build before taking the lock', async () => {
+    const { root, configPath, config } = await fixture(PASSING_CHILD);
+    const kit = await kitDirectory(root, '0'.repeat(64));
+    await expect(prepareCommand(['check', '--kit', kit, '--config', configPath])).rejects.toThrow(/^Preparation kit does not match installed candidate$/);
+    await expect(stat(path.join(root, 'preparation.lock'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(receiptPath(config))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

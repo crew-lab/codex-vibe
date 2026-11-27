@@ -822,7 +822,7 @@ export class AntigravityBackend implements SupervisorBackend {
 
     const preparation = await this.preparationCheck();
     if (preparation.status !== 'passed') {
-      throw supervisorError('VSUP_INVALID_STATE', 'Matching candidate conformance is required before dispatch. Run prepare check with the version-matched kit.', { preparation });
+      throw supervisorError('VSUP_INVALID_STATE', 'Matching candidate conformance is required before dispatch. Check readiness first; it runs the no-inference preparation when one is due.', { preparation });
     }
 
     if (input.limits.maxCostUsd !== undefined || this.config.limits?.maxCostUsd !== undefined) {

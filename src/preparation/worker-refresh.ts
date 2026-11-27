@@ -1,12 +1,12 @@
-import { readFile, stat } from 'node:fs/promises';
+import { lstat, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { digest } from '../acceptance/schema.js';
 import type { BackendKind, SupervisorConfig, SupervisorError, WorkerPinTarget } from '../contracts.js';
 import { supervisorError } from '../contracts.js';
 import type { OwnerLock } from '../core/owner-lock.js';
 import { generatePinManifest, loadPinManifest, locateEnvironment, PinCheckError, type PinGenerateOptions, type PinManifest } from '../backends/app-server/pin.js';
-import { replacePinManifest, type PinReplacement } from '../backends/app-server/pin-replace.js';
-import { type PreparationComponentName, type PreparationFacts, type SettingsChange } from './evidence.js';
+import { PIN_HISTORY_DIRECTORY, replacePinManifest, type PinReplacement } from '../backends/app-server/pin-replace.js';
+import { receiptPath, type PreparationComponentName, type PreparationFacts, type SettingsChange } from './evidence.js';
 import { acquirePreparationLock } from './lock.js';
 import { runPreparation, type PreparationResult, type ReportedFinding, type RunPreparationInput } from './run.js';
 
@@ -19,6 +19,7 @@ export interface RefreshObservation {
   pinReason: string | null;
   facts: PreparationFacts | null;
   workerVersion?: string | null | undefined;
+  earlierPinRecords?: boolean | undefined;
 }
 
 export interface RefreshConditions {
@@ -28,20 +29,39 @@ export interface RefreshConditions {
   busy: boolean;
 }
 
-const PREPARE_ONLY_COMPONENTS: ReadonlySet<PreparationComponentName> = new Set<PreparationComponentName>(['pin', 'policy', 'node_major']);
+const PREPARE_ONLY_COMPONENTS: ReadonlySet<PreparationComponentName> = new Set<PreparationComponentName>(['candidate', 'pin', 'policy', 'node_major']);
+
 const UNSETTLED_PIN_REASONS: ReadonlySet<string> = new Set(['dist-info-missing', 'dist-info-ambiguous', 'record-unreadable', 'record-hash-mismatch', 'file-missing']);
 const UNSETTLED_READINESS_PIN_REASONS: ReadonlySet<string> = new Set(['dist-info-missing', 'dist-info-ambiguous', 'record-unreadable']);
 const MAX_RECORD_BYTES = 4 * 1024 * 1024;
 const DIGEST_LABEL_DIGITS = 12;
 
 export function decideRefresh(observed: RefreshObservation): RefreshAction {
-  if (observed.pinReason !== null) return observed.backend === 'app-server' && observed.pinReason === 'manifest-version-mismatch' ? 'repin' : 'none';
+  if (observed.pinReason !== null) return observed.backend === 'app-server' && repinsFor(observed) ? 'repin' : 'none';
   const facts = observed.facts;
   if (!facts) return 'none';
-  if (facts.interrupted) return 'prepare';
+  if (facts.interrupted || facts.status.status === 'missing') return 'prepare';
   if (facts.status.status !== 'stale' || !facts.changed || facts.changed.length === 0) return 'none';
   if (!facts.changed.every((component) => PREPARE_ONLY_COMPONENTS.has(component))) return 'none';
   return agyBinaryChangedWithoutVersion(observed) ? 'none' : 'prepare';
+}
+
+function repinsFor(observed: RefreshObservation): boolean {
+  if (observed.pinReason === 'manifest-version-mismatch') return true;
+  return observed.pinReason === 'manifest-missing' && observed.earlierPinRecords === false;
+}
+
+export async function hasEarlierPinRecords(config: SupervisorConfig, dataDir: string): Promise<boolean> {
+  const manifest = config.paths?.vibePinManifest;
+  if (!manifest) return true;
+  const exists = async (file: string): Promise<boolean> => {
+    try { await lstat(file); return true; }
+    catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
+  };
+  try {
+    if (await exists(receiptPath(config, dataDir))) return true;
+    return await exists(path.join(path.dirname(path.resolve(manifest)), PIN_HISTORY_DIRECTORY));
+  } catch { return true; }
 }
 
 export function agyBinaryChangedWithoutVersion(observed: RefreshObservation): boolean {
@@ -190,7 +210,7 @@ export async function runWorkerRefresh(plan: WorkerRefreshPlan, lock: OwnerLock,
     }
     plan.onStage('preparing', from, to);
     signal.throwIfAborted();
-    const result = await dependencies.runPreparation({ config: plan.config, configPath: plan.configPath, dataDir: plan.dataDir, stderr: 'ignore', signal, origin: 'automatic', previousWorkerVersion: from });
+    const result = await dependencies.runPreparation({ config: plan.config, configPath: plan.configPath, dataDir: plan.dataDir, stderr: 'ignore', signal, origin: 'automatic', kit: 'packaged', previousWorkerVersion: from });
     return { kind: 'prepared', passed: result.status === 'passed', repinned, from, to, reportPath: result.report_path, findings: result.findings };
   } catch (error) {
     if (signal.aborted) return { kind: 'aborted' };
@@ -206,7 +226,7 @@ export function refreshSummary(backend: BackendKind, outcome: RefreshOutcome): s
   const span = (from?: string, to?: string): string => from || to ? `${name} ${from ?? 'unknown'} -> ${to ?? 'unknown'}` : name;
   switch (outcome.kind) {
     case 'prepared': return `${span(outcome.from, outcome.to)}: ${outcome.repinned ? 're-pinned, ' : ''}preparation ${outcome.passed ? 'passed' : 'failed'}`;
-    case 'repinned': return `${span(outcome.from, outcome.to)}: re-pinned; the preparation needs prepare check --kit`;
+    case 'repinned': return `${span(outcome.from, outcome.to)}: re-pinned; the preparation receipt was left as it is`;
     case 'install_unsettled': return `${span(outcome.from, outcome.to)}: install still changing (${outcome.reason}); will retry at the next readiness check`;
     case 'pin_failed': return `${span(outcome.from, outcome.to)}: re-pin refused (${String(outcome.error.details?.reason ?? outcome.error.code)})`;
     case 'failed': return `${name} refresh failed (${outcome.error.code})`;

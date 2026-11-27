@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { digest } from '../../src/acceptance/schema.js';
@@ -9,7 +9,7 @@ import { PinCheckError, type PinManifest } from '../../src/backends/app-server/p
 import type { OwnerLock } from '../../src/core/owner-lock.js';
 import { effectiveTopLevelKeys, settingsChange, type PreparationFacts } from '../../src/preparation/evidence.js';
 import type { RunPreparationInput } from '../../src/preparation/run.js';
-import { decideRefresh, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, type WorkerRefreshDependencies, type WorkerRefreshPlan } from '../../src/preparation/worker-refresh.js';
+import { decideRefresh, hasEarlierPinRecords, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, type WorkerRefreshDependencies, type WorkerRefreshPlan } from '../../src/preparation/worker-refresh.js';
 import { DEFAULT_CONFIG } from '../../src/config/defaults.js';
 import { errorsDocPath, renderErrorsDoc } from '../../scripts/errors-doc.mjs';
 
@@ -21,15 +21,40 @@ describe('decideRefresh', () => {
     expect(decideRefresh({ backend: 'app-server', pinReason: 'manifest-version-mismatch', facts: facts('passed') })).toBe('repin');
   });
 
+  it('pins a missing Vibe manifest only when no earlier pin record remains, and fails closed when that is unknown', () => {
+    for (const observed of [facts('missing'), facts('passed'), facts('failed')]) {
+      expect(decideRefresh({ backend: 'app-server', pinReason: 'manifest-missing', facts: observed, earlierPinRecords: false })).toBe('repin');
+      expect(decideRefresh({ backend: 'app-server', pinReason: 'manifest-missing', facts: observed, earlierPinRecords: true })).toBe('none');
+      expect(decideRefresh({ backend: 'app-server', pinReason: 'manifest-missing', facts: observed })).toBe('none');
+    }
+    expect(decideRefresh({ backend: 'app-server', pinReason: 'manifest-version-mismatch', facts: facts('passed'), earlierPinRecords: true })).toBe('repin');
+  });
+
+  it('finds an earlier pin record in the receipt or the pin history beside the manifest', async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), 'vsup-pin-records-')));
+    try {
+      const config = { ...DEFAULT_CONFIG, paths: { vibePinManifest: path.join(root, 'vibe-pin-manifest.json') } };
+      expect(await hasEarlierPinRecords(config, root)).toBe(false);
+      await writeFile(path.join(root, 'preparation-receipt.json'), '{}');
+      expect(await hasEarlierPinRecords(config, root)).toBe(true);
+      await rm(path.join(root, 'preparation-receipt.json'));
+      await mkdir(path.join(root, 'pin-history'));
+      expect(await hasEarlierPinRecords(config, root)).toBe(true);
+      expect(await hasEarlierPinRecords({ ...DEFAULT_CONFIG, paths: {} }, root)).toBe(true);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
   it('never re-pins for agy or for any other pin failure', () => {
     expect(decideRefresh({ backend: 'antigravity', pinReason: 'manifest-version-mismatch', facts: facts('stale', { changed: ['pin'] }) })).toBe('none');
-    for (const reason of ['version-mismatch', 'file-mismatch', 'record-mismatch', 'file-extra', 'dist-info-missing', 'VSUP_VIBE_NOT_FOUND']) {
+    expect(decideRefresh({ backend: 'antigravity', pinReason: 'manifest-missing', facts: facts('missing') })).toBe('none');
+    for (const reason of ['manifest-unreadable', 'manifest-invalid', 'version-mismatch', 'file-mismatch', 'record-mismatch', 'record-unhashed', 'file-extra', 'dist-info-missing', 'VSUP_VIBE_NOT_FOUND']) {
       expect(decideRefresh({ backend: 'app-server', pinReason: reason, facts: facts('stale', { changed: ['pin'] }) })).toBe('none');
+      expect(decideRefresh({ backend: 'app-server', pinReason: reason, facts: facts('missing') }), reason).toBe('none');
     }
   });
 
-  it('re-prepares a receipt made stale only by the pin, the policy or the Node major', () => {
-    for (const changed of [['pin'], ['policy'], ['node_major'], ['pin', 'policy', 'node_major']] as const) {
+  it('re-prepares a receipt made stale by a new build, the pin, the policy or the Node major', () => {
+    for (const changed of [['candidate'], ['pin'], ['policy'], ['node_major'], ['candidate', 'pin', 'policy', 'node_major']] as const) {
       expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('stale', { changed: [...changed] }) })).toBe('prepare');
       expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('stale', { changed: [...changed], worker_version: '1.5.8' }), workerVersion: '1.6.0' })).toBe('prepare');
     }
@@ -39,20 +64,26 @@ describe('decideRefresh', () => {
     expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('stale', { changed: ['pin'], worker_version: '1.6.0' }), workerVersion: '1.6.0' })).toBe('none');
     expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('stale', { changed: ['pin'] }), workerVersion: '1.6.0' })).toBe('none');
     expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('stale', { changed: ['pin'], worker_version: '1.5.8' }), workerVersion: null })).toBe('none');
+    expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('stale', { changed: ['candidate', 'pin'], worker_version: '1.6.0' }), workerVersion: '1.6.0' })).toBe('none');
     expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('stale', { changed: ['policy'] }), workerVersion: '1.6.0' })).toBe('prepare');
+    expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('stale', { changed: ['candidate'], worker_version: '1.6.0' }), workerVersion: '1.6.0' })).toBe('prepare');
   });
 
   it('re-prepares an interrupted run', () => {
     expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('failed', { interrupted: true }) })).toBe('prepare');
   });
 
-  it('leaves a changed candidate, an unknown change, a missing receipt and a finished failure to the owner', () => {
-    expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('stale', { changed: ['candidate'] }) })).toBe('none');
-    expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('stale', { changed: ['candidate', 'pin'] }) })).toBe('none');
+  it('prepares a missing receipt for both backends', () => {
+    expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('missing') })).toBe('prepare');
+    expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('missing'), workerVersion: '1.6.0' })).toBe('prepare');
+    expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('missing'), workerVersion: null })).toBe('prepare');
+  });
+
+  it('leaves an unknown change and a finished failure to the owner', () => {
     expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('stale', { changed: null }) })).toBe('none');
     expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('stale', { changed: [] }) })).toBe('none');
-    expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('missing') })).toBe('none');
     expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('failed') })).toBe('none');
+    expect(decideRefresh({ backend: 'antigravity', pinReason: null, facts: facts('failed') })).toBe('none');
     expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: facts('passed') })).toBe('none');
     expect(decideRefresh({ backend: 'app-server', pinReason: null, facts: null })).toBe('none');
   });
@@ -148,8 +179,8 @@ describe('runWorkerRefresh', () => {
     };
   };
 
-  it('re-pins but leaves the preparation to the owner when the receipt is not refreshable after the re-pin', async () => {
-    for (const after of [facts('missing'), facts('stale', { changed: ['candidate', 'pin'] }), facts('stale', { changed: null })]) {
+  it('re-pins but leaves the receipt alone when it is not one a refresh may renew', async () => {
+    for (const after of [facts('passed'), facts('failed'), facts('stale', { changed: null })]) {
       const held = lock(); const deps = dependencies(); let replaced = 0;
       deps.replacePinManifest = async () => { replaced += 1; return { previousVersion: '3.1.2', historyPath: null }; };
       const decided = (observed: PreparationFacts, pinReason: string | null) => ({ action: decideRefresh({ backend: 'app-server', pinReason, facts: observed }), facts: observed });
@@ -162,7 +193,52 @@ describe('runWorkerRefresh', () => {
     const prepared = dependencies();
     const refreshable = facts('stale', { changed: ['pin'] });
     expect(await runWorkerRefresh(plan({ assess: assessments({ action: decideRefresh({ backend: 'app-server', pinReason: 'manifest-version-mismatch', facts: facts('passed') }), facts: facts('passed') }, { action: decideRefresh({ backend: 'app-server', pinReason: null, facts: refreshable }), facts: refreshable }) }), lock(), prepared)).toMatchObject({ kind: 'prepared', repinned: true });
-    expect(refreshSummary('app-server', { kind: 'repinned', from: '3.1.2', to: '3.1.3' })).toBe('Vibe 3.1.2 -> 3.1.3: re-pinned; the preparation needs prepare check --kit');
+    expect(refreshSummary('app-server', { kind: 'repinned', from: '3.1.2', to: '3.1.3' })).toBe('Vibe 3.1.2 -> 3.1.3: re-pinned; the preparation receipt was left as it is');
+  });
+
+  it('pins a manifest that does not exist yet, then prepares with the packaged script', async () => {
+    const held = lock(); const deps = dependencies(); const stages: string[] = []; let written: PinManifest | undefined;
+    deps.replacePinManifest = async (_path, pinned) => { written = pinned; return { previousVersion: null, historyPath: null }; };
+    const decided = (observed: PreparationFacts, pinReason: string | null) => ({ action: decideRefresh({ backend: 'app-server', pinReason, facts: observed, earlierPinRecords: false }), facts: observed });
+    const outcome = await runWorkerRefresh(plan({ assess: assessments(decided(facts('missing'), 'manifest-missing'), decided(facts('missing'), null)), onStage: (stage) => { stages.push(stage); } }), held, deps);
+    expect(outcome).toMatchObject({ kind: 'prepared', passed: true, repinned: true, to: '3.1.3' });
+    expect(outcome).not.toHaveProperty('from', expect.anything());
+    expect(written).toEqual(manifest);
+    expect(stages).toEqual(['pinning', 'preparing']);
+    expect(deps.prepared).toHaveLength(1);
+    expect(deps.prepared[0]).toMatchObject({ origin: 'automatic', kit: 'packaged' });
+    expect(deps.prepared[0]!.conformanceScript).toBeUndefined();
+    expect(deps.prepared[0]!.previousWorkerVersion).toBeUndefined();
+    expect(held.released).toBe(1);
+  });
+
+  it('prepares a new build or a missing receipt without touching the pin', async () => {
+    for (const observed of [facts('stale', { changed: ['candidate'] }), facts('missing')]) {
+      let pinned = 0;
+      const deps = dependencies({ generatePinManifest: async () => { pinned += 1; return manifest; } });
+      const outcome = await runWorkerRefresh(plan({ assess: async () => ({ action: decideRefresh({ backend: 'app-server', pinReason: null, facts: observed }), facts: observed }) }), lock(), deps);
+      expect(outcome).toMatchObject({ kind: 'prepared', repinned: false });
+      expect(pinned).toBe(0);
+      expect(deps.prepared[0]).toMatchObject({ origin: 'automatic', kit: 'packaged' });
+    }
+  });
+
+  it('does not retry a finished failure for the same identity', async () => {
+    const deps = dependencies();
+    const failed = facts('failed');
+    expect(await runWorkerRefresh(plan({ assess: async () => ({ action: decideRefresh({ backend: 'app-server', pinReason: null, facts: failed }), facts: failed }) }), lock(), deps)).toEqual({ kind: 'not_needed' });
+    expect(deps.prepared).toEqual([]);
+  });
+
+  it('writes nothing and prepares nothing when a missing manifest cannot be pinned', async () => {
+    for (const failure of [new PinCheckError('record-unhashed', 'RECORD lists files without a sha256 hash.', { unhashed: { paths: ['vibe/core.py'], total: 1 } }), new PinCheckError('record-hash-mismatch', 'Installed files differ from the hashes in RECORD.')]) {
+      let replaced = 0;
+      const deps = dependencies({ generatePinManifest: async () => { throw failure; }, replacePinManifest: async () => { replaced += 1; return { previousVersion: null, historyPath: null }; } });
+      const outcome = await runWorkerRefresh(plan({ assess: async () => ({ action: decideRefresh({ backend: 'app-server', pinReason: 'manifest-missing', facts: facts('missing'), earlierPinRecords: false }), facts: facts('missing') }) }), lock(), deps);
+      expect(outcome.kind).toMatch(/^(pin_failed|install_unsettled)$/);
+      expect(replaced).toBe(0);
+      expect(deps.prepared).toEqual([]);
+    }
   });
 
   it('takes the previous version from the old receipt when it differs from the installed one', async () => {

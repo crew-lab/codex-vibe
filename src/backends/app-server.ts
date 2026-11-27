@@ -1248,7 +1248,7 @@ export class AppServerBackend implements SupervisorBackend {
   async start(input: StartRunInput, callbacks: BackendCallbacks): Promise<BackendStartResult> {
     const verified = await this.verifiedLaunchTarget();
     const preparation = await this.preparationCheck();
-    if (preparation.status !== 'passed') throw supervisorError('VSUP_INVALID_STATE', 'Matching candidate conformance is required before dispatch. Run prepare check with the version-matched kit.', { preparation });
+    if (preparation.status !== 'passed') throw supervisorError('VSUP_INVALID_STATE', 'Matching candidate conformance is required before dispatch. Check readiness first; it runs the no-inference preparation when one is due.', { preparation });
     const admitted = this.admittedCredential;
     this.admittedCredential = undefined;
     const resolution: CredentialResolution = admitted ? { status: 'environment', detail: '', credential: admitted } : await (this.options.resolveCredential ?? resolveCredential)();

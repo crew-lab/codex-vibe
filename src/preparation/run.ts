@@ -10,7 +10,7 @@ import { publicValue } from '../reporting/export.js';
 import { readOwnedFile } from '../reporting/private-files.js';
 import { createPrivateDir, createPrivateFile } from '../security/paths.js';
 import { runAntigravityPreparationCheck, type PreparedReceiptIdentity } from './antigravity-prepare.js';
-import { candidateIdentity, effectiveTopLevelKeys, packageRoot, preparationComponents, preparationIdentity, receiptPath, receiptProvenance, settingsBaseline, settingsChange, type PreparationOrigin, type PreparationProvenance, type SettingsChange } from './evidence.js';
+import { candidateIdentity, effectiveTopLevelKeys, packageRoot, preparationComponents, preparationIdentity, receiptPath, receiptProvenance, settingsBaseline, settingsChange, type PreparationKit, type PreparationOrigin, type PreparationProvenance, type SettingsChange } from './evidence.js';
 
 export type { PreparedReceiptIdentity } from './antigravity-prepare.js';
 
@@ -43,6 +43,7 @@ export interface RunPreparationInput {
   stderr: 'inherit' | 'ignore';
   signal?: AbortSignal | undefined;
   origin?: PreparationOrigin | undefined;
+  kit?: PreparationKit | undefined;
   previousWorkerVersion?: string | undefined;
   beforeFinalReceipt?: ((written: PreparedReceiptIdentity) => Promise<void>) | undefined;
   conformanceScript?: string | undefined;
@@ -60,7 +61,7 @@ export interface PreparationResult {
 
 export async function runPreparation(input: RunPreparationInput): Promise<PreparationResult> {
   input.signal?.throwIfAborted();
-  const provenance: PreparationProvenance = { origin: input.origin, previousWorkerVersion: input.previousWorkerVersion };
+  const provenance: PreparationProvenance = { origin: input.origin, kit: input.kit, previousWorkerVersion: input.previousWorkerVersion };
   if (input.config.backend === 'antigravity') {
     const out = await runAntigravityPreparationCheck(input.config, {
       dataDir: input.dataDir,

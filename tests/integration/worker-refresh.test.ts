@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -106,7 +107,7 @@ async function vibeBox(options: { versions: string[]; initial: string; minimum?:
   const calls: RunPreparationInput[] = [];
   const pins = { count: 0 };
   let managerCount = 0;
-  const manager = (settings: { script?: keyof typeof scripts; hold?: Gate; config?: SupervisorConfig; now?: () => number } = {}): RunManager => {
+  const manager = (settings: { script?: keyof typeof scripts; hold?: Gate; config?: SupervisorConfig; now?: () => number; failPreparation?: () => boolean } = {}): RunManager => {
     const bootConfig = settings.config ?? config;
     const backend = new AppServerBackend(bootConfig, {
       dataDir: state,
@@ -117,7 +118,7 @@ async function vibeBox(options: { versions: string[]; initial: string; minimum?:
     managerCount += 1;
     const created = new RunManager(bootConfig, path.join(root, `data-${managerCount}`), [backend], undefined, {
       policy: selectedConfigPolicy(configPath), preparationDataDir: state, ...(settings.now ? { now: settings.now } : {}),
-      workerRefresh: { generatePinManifest: async (pinOptions) => { pins.count += 1; return generatePinManifest(pinOptions); }, runPreparation: async (input) => { calls.push(input); await abortable(settings.hold?.promise, input.signal); return runPreparation({ ...input, conformanceScript: scripts[settings.script ?? 'passing'] }); } }
+      workerRefresh: { generatePinManifest: async (pinOptions) => { pins.count += 1; return generatePinManifest(pinOptions); }, runPreparation: async (input) => { calls.push(input); await abortable(settings.hold?.promise, input.signal); if (settings.failPreparation?.()) throw new Error('stand-in preparation failure'); return runPreparation({ ...input, conformanceScript: scripts[settings.script ?? 'passing'] }); } }
     });
     managers.push(created);
     return created;
@@ -269,8 +270,11 @@ describe('Vibe worker refresh at readiness', () => {
     expect(failed.eligible).toBe(false);
     expect(codes(failed)).toEqual(['VSUP_INVALID_STATE']);
     expect(failed.blockers[0]!.details).toMatchObject({ preparation: { status: 'failed' }, report_path: expect.stringMatching(/preparation-reports/), findings: [{ code: 'handshake-version', message: 'The server reported another version.' }] });
+    expect(failed.blockers[0]!.details?.prepare_check).toMatch(/ prepare check --config /);
+    expect(String(failed.blockers[0]!.details?.prepare_check)).not.toMatch(/--kit|</);
     const again = await readiness(manager, box.workspace, 5);
     expect(codes(again)).toEqual(['VSUP_INVALID_STATE']);
+    expect(again.blockers[0]!.details?.prepare_check).toMatch(/ prepare check --config /);
     expect(box.calls).toHaveLength(1);
   }, 60_000);
 
@@ -461,10 +465,24 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('re-pins but leaves the preparation to the owner when the receipt is not one a refresh may renew', async () => {
+    const box = await vibeBox({ versions: ['3.1.2', '3.1.3'], initial: '3.1.2' });
+    const file = receiptPath(box.config, box.state);
+    const { components: _dropped, ...rest } = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    await atomicWriteJson(file, rest);
+    const manager = box.manager();
+    await box.swap('3.1.3');
+    const report = await readiness(manager, box.workspace, 30);
+    expect(codes(report)).toEqual(['VSUP_INVALID_STATE']);
+    expect(String(report.blockers[0]!.details?.prepare_check).endsWith(` prepare check --config ${box.configPath}`)).toBe(true);
+    expect(String(report.blockers[0]!.details?.prepare_check)).not.toMatch(/--kit|</);
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.3');
+    expect(box.calls).toHaveLength(0);
+  }, 60_000);
+
+  it('re-pins and prepares a worker update whose receipt is from another build or missing', async () => {
     const cases: Array<[string, (receipt: Record<string, unknown>) => Record<string, unknown> | null]> = [
       ['changed candidate', (receipt) => ({ ...receipt, identity: '0'.repeat(64), components: { ...(receipt.components as Record<string, unknown>), candidate: '0'.repeat(64) } })],
-      ['missing receipt', () => null],
-      ['receipt without components', (receipt) => { const { components: _dropped, ...rest } = receipt; return rest; }]
+      ['missing receipt', () => null]
     ];
     for (const [label, change] of cases) {
       const box = await vibeBox({ versions: ['3.1.2', '3.1.3'], initial: '3.1.2' });
@@ -473,11 +491,9 @@ describe('Vibe worker refresh at readiness', () => {
       if (changed) await atomicWriteJson(file, changed); else await rm(file);
       const manager = box.manager();
       await box.swap('3.1.3');
-      const report = await readiness(manager, box.workspace, 30);
-      expect(codes(report), label).toEqual(['VSUP_INVALID_STATE']);
-      expect(report.blockers[0]!.details, label).toMatchObject({ prepare_check: expect.stringContaining('prepare check --kit') });
+      expect(await readiness(manager, box.workspace, 60), label).toMatchObject({ eligible: true, blockers: [] });
       expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version, label).toBe('3.1.3');
-      expect(box.calls, label).toHaveLength(0);
+      expect(box.calls, label).toHaveLength(1);
     }
   }, 120_000);
 
@@ -581,16 +597,222 @@ describe('Vibe worker refresh at readiness', () => {
     expect(damaged.blockers[0]).toMatchObject({ code: 'VSUP_VIBE_VERSION_UNSUPPORTED', retryable: false, details: { reason: 'dist-info-missing' } });
   }, 60_000);
 
-  it('gives the exact prepare check command for a missing receipt and starts nothing', async () => {
+  it('prepares a missing receipt by itself, then a start works', async () => {
     const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
     await rm(receiptPath(box.config, box.state));
+    const manager = box.manager();
+    const first = await readiness(manager, box.workspace);
+    expect(codes(first)).toEqual(['VSUP_PREPARING']);
+    expect(first.blockers[0]).toMatchObject({ retryable: true, details: { stage: 'preparing' } });
+    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, blockers: [] });
+    expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'passed' }, origin: 'automatic', kit: 'packaged' });
+    const started = await (await grant(manager, box.workspace))();
+    expect(started.error, JSON.stringify(started)).toBeUndefined();
+    expect(started.state).toBe('completed');
+    expect(box.calls).toHaveLength(1);
+  }, 60_000);
+
+  it('prepares a receipt from another supervisor build by itself, then a start works', async () => {
+    const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+    const file = receiptPath(box.config, box.state);
+    const receipt = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    await atomicWriteJson(file, { ...receipt, identity: '0'.repeat(64), components: { ...(receipt.components as Record<string, unknown>), candidate: '0'.repeat(64) } });
+    const manager = box.manager();
+    expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'stale' }, changed: ['candidate'] });
+    expect(codes(await readiness(manager, box.workspace))).toEqual(['VSUP_PREPARING']);
+    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, blockers: [] });
+    const started = await (await grant(manager, box.workspace))();
+    expect(started.error, JSON.stringify(started)).toBeUndefined();
+    expect(started.state).toBe('completed');
+    expect(box.calls).toHaveLength(1);
+  }, 60_000);
+
+  it('pins and prepares a fresh install with no manifest and no receipt, refusing a start meanwhile without spending its grant', async () => {
+    const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+    await rm(box.manifest);
+    await rm(receiptPath(box.config, box.state));
+    const hold = gate();
+    const manager = box.manager({ hold });
+    const start = await grant(manager, box.workspace);
+    const refusedBefore = await rejection(start());
+    expect(refusedBefore).toMatchObject({ code: 'VSUP_VIBE_VERSION_UNSUPPORTED', details: { reason: 'manifest-missing', attempt_consumed: false, worker_refresh: expect.stringMatching(/readiness/) } });
+    expect(box.calls).toHaveLength(0);
+    const first = await readiness(manager, box.workspace);
+    expect(codes(first)).toEqual(['VSUP_PREPARING']);
+    expect(first.blockers[0]!.message).not.toMatch(/changed/);
+    await vi.waitFor(() => expect(box.calls).toHaveLength(1), { timeout: 10_000 });
+    const refused = await rejection(start());
+    expect(refused).toMatchObject({ code: 'VSUP_PREPARING', retryable: true, details: { stage: 'preparing', attempt_consumed: false } });
+    hold.open();
+    const ready = await readiness(manager, box.workspace, 60);
+    expect(ready).toMatchObject({ eligible: true, blockers: [] });
+    expect(ready).not.toHaveProperty('warnings');
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.2');
+    await expect(readdir(path.join(box.state, PIN_HISTORY_DIRECTORY))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'passed' }, origin: 'automatic', kit: 'packaged' });
+    expect(box.pins.count).toBe(1);
+    const started = await (await grant(manager, box.workspace))();
+    expect(started.error, JSON.stringify(started)).toBeUndefined();
+    expect(started.state).toBe('completed');
+    expect(box.calls).toHaveLength(1);
+  }, 60_000);
+
+  it('never pins a missing manifest over a file that differs from its RECORD row under the same version', async () => {
+    const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+    await writeFile(path.join(box.sitePackages('3.1.2'), 'vibe', '__init__.py'), '__version__ = "changed"\n');
+    await rm(box.manifest);
+    await rm(receiptPath(box.config, box.state));
     const report = await readiness(box.manager(), box.workspace, 5);
-    expect(codes(report)).toEqual(['VSUP_INVALID_STATE']);
-    const command = report.blockers[0]!.details?.prepare_check as string;
-    expect(report.blockers[0]!.details).toMatchObject({ preparation: { status: 'missing' } });
-    expect(command.endsWith(` prepare check --kit <kit directory> --config ${box.configPath}`)).toBe(true);
+    expect(report.eligible).toBe(false);
+    expect(report.blockers.some((blocker) => blocker.details?.reason === 'record-hash-mismatch')).toBe(true);
+    await expect(readFile(box.manifest)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(box.calls).toHaveLength(0);
   }, 60_000);
+
+  it('stops for the owner when the manifest is gone but an earlier pin record remains', async () => {
+    for (const record of ['receipt', 'pin history'] as const) {
+      const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+      await rm(box.manifest);
+      if (record === 'pin history') { await rm(receiptPath(box.config, box.state)); await mkdir(path.join(box.state, PIN_HISTORY_DIRECTORY)); }
+      const report = await readiness(box.manager(), box.workspace, 5);
+      expect(report.eligible, record).toBe(false);
+      expect(codes(report), record).not.toContain('VSUP_PREPARING');
+      expect(report.blockers.find((blocker) => blocker.code === 'VSUP_VIBE_VERSION_UNSUPPORTED'), record).toMatchObject({ details: { reason: 'manifest-missing' }, message: expect.stringMatching(/earlier pin records remain/) });
+      expect(report, record).not.toHaveProperty('worker_refresh');
+      await expect(readFile(box.manifest), record).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(box.pins.count, record).toBe(0);
+      expect(box.calls, record).toHaveLength(0);
+    }
+  }, 60_000);
+
+  it('does not accept a Vibe changed under the same version, file and RECORD row alike, once its manifest is deleted', async () => {
+    const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+    const changed = path.join(box.sitePackages('3.1.2'), 'vibe', '__init__.py');
+    const bytes = Buffer.from('__version__ = "swapped"\n');
+    await writeFile(changed, bytes);
+    const record = path.join(box.sitePackages('3.1.2'), 'mistral_vibe-3.1.2.dist-info', 'RECORD');
+    const row = `vibe/__init__.py,sha256=${createHash('sha256').update(bytes).digest('base64url')},${bytes.length}`;
+    await writeFile(record, (await readFile(record, 'utf8')).split('\n').map((line) => line.startsWith('vibe/__init__.py,') ? row : line).join('\n'));
+    await rm(box.manifest);
+    const report = await readiness(box.manager(), box.workspace, 5);
+    expect(report.eligible).toBe(false);
+    expect(codes(report)).not.toContain('VSUP_PREPARING');
+    expect(report.blockers.find((blocker) => blocker.code === 'VSUP_VIBE_VERSION_UNSUPPORTED')).toMatchObject({ details: { reason: 'manifest-missing' } });
+    await expect(readFile(box.manifest)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(path.join(box.state, PIN_HISTORY_DIRECTORY))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(box.pins.count).toBe(0);
+    expect(box.calls).toHaveLength(0);
+  }, 60_000);
+
+  it('keeps reporting a preparation that failed to run for a minute instead of starting it again, then retries', async () => {
+    const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+    await rm(receiptPath(box.config, box.state));
+    let clock = Date.now();
+    let failing = true;
+    const manager = box.manager({ now: () => clock, failPreparation: () => failing });
+    const failed = await readiness(manager, box.workspace, 30);
+    expect(failed.worker_refresh).toMatchObject({ status: 'failed', action: 'prepare' });
+    expect(codes(failed)).toContain('VSUP_INTERNAL');
+    expect(box.calls).toHaveLength(1);
+    for (let poll = 0; poll < 2; poll += 1) {
+      clock += 20_000;
+      const again = await readiness(manager, box.workspace);
+      expect(again.worker_refresh, String(poll)).toMatchObject({ status: 'failed' });
+      expect(codes(again), String(poll)).not.toContain('VSUP_PREPARING');
+      expect(again.blockers.find((blocker) => blocker.code === 'VSUP_INVALID_STATE')?.details?.prepare_check, String(poll)).toMatch(/ prepare check --config /);
+      expect(box.calls, String(poll)).toHaveLength(1);
+    }
+    failing = false;
+    clock += 21_000;
+    expect(await readiness(manager, box.workspace, 30)).toMatchObject({ eligible: true });
+    expect(box.calls).toHaveLength(2);
+  }, 60_000);
+
+  it('starts a different refresh at once when it becomes due inside the minute a failed one is remembered', async () => {
+    const box = await vibeBox({ versions: ['3.1.2', '3.1.3'], initial: '3.1.2' });
+    await rm(receiptPath(box.config, box.state));
+    let clock = Date.now();
+    let failing = true;
+    const manager = box.manager({ now: () => clock, failPreparation: () => failing });
+    const failed = await readiness(manager, box.workspace, 30);
+    expect(failed.worker_refresh).toMatchObject({ status: 'failed', action: 'prepare' });
+    expect(box.calls).toHaveLength(1);
+    failing = false;
+    clock += 10_000;
+    await box.swap('3.1.3');
+    const started = await readiness(manager, box.workspace);
+    expect(codes(started)).toEqual(['VSUP_PREPARING']);
+    expect(started.worker_refresh).toMatchObject({ status: 'running' });
+    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { version: '3.1.3' } });
+    expect(box.pins.count).toBe(1);
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.3');
+  }, 60_000);
+
+  it('refuses a start with a missing receipt without spending its grant, and the same grant starts after readiness', async () => {
+    const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+    await rm(receiptPath(box.config, box.state));
+    const manager = box.manager();
+    const start = await grant(manager, box.workspace);
+    const refused = await rejection(start());
+    expect(refused).toMatchObject({ code: 'VSUP_INVALID_STATE', details: { preparation: { status: 'missing' }, attempt_consumed: false, worker_refresh: expect.stringMatching(/readiness/) } });
+    expect(box.calls).toHaveLength(0);
+    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true });
+    const started = await start();
+    expect(started.error, JSON.stringify(started)).toBeUndefined();
+    expect(started.state).toBe('completed');
+  }, 60_000);
+
+  it('writes nothing for a missing manifest or receipt while a restart is required', async () => {
+    const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+    const manager = box.manager();
+    await manager.initialize();
+    await box.writeConfig('[limits]\nmax_turns_review = 7\n');
+    await rm(box.manifest);
+    await rm(receiptPath(box.config, box.state));
+    const report = await readiness(manager, box.workspace, 5);
+    expect(codes(report)).toContain('VSUP_RESTART_REQUIRED');
+    expect(codes(report)).not.toContain('VSUP_PREPARING');
+    expect(report.worker_refresh).toMatchObject({ status: 'held', reason: 'boot_drift' });
+    await expect(readFile(box.manifest)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(box.pins.count).toBe(0);
+    expect(box.calls).toHaveLength(0);
+  }, 60_000);
+
+  it('never pins a missing manifest over an install whose RECORD has a row without a hash', async () => {
+    const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+    const record = path.join(box.sitePackages('3.1.2'), 'mistral_vibe-3.1.2.dist-info', 'RECORD');
+    await writeFile(record, (await readFile(record, 'utf8')).split('\n').map((line) => line.startsWith('_native.so,') ? '_native.so,,' : line).join('\n'));
+    await rm(box.manifest);
+    await rm(receiptPath(box.config, box.state));
+    const report = await readiness(box.manager(), box.workspace, 30);
+    expect(codes(report)).not.toContain('VSUP_PREPARING');
+    expect(report.blockers.find((blocker) => blocker.code === 'VSUP_VIBE_VERSION_UNSUPPORTED')).toMatchObject({ details: { reason: 'record-unhashed', unhashed: { paths: ['_native.so'] } } });
+    expect(report.worker_refresh).toMatchObject({ status: 'refused', reason: 'record-unhashed' });
+    await expect(readFile(box.manifest)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(box.calls).toHaveLength(0);
+  }, 60_000);
+
+  it('never replaces a manifest that exists but is invalid, a link or a directory', async () => {
+    const cases: Array<[string, string, (manifest: string, root: string) => Promise<void>]> = [
+      ['invalid', 'manifest-invalid', async (manifest) => { await writeFile(manifest, '{', { mode: 0o600 }); }],
+      ['dangling link', 'manifest-unreadable', async (manifest, root) => { await rm(manifest); await symlink(path.join(root, 'nowhere.json'), manifest); }],
+      ['directory', 'manifest-unreadable', async (manifest) => { await rm(manifest); await mkdir(manifest); }]
+    ];
+    for (const [label, reason, change] of cases) {
+      const box = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+      await change(box.manifest, box.root);
+      const report = await readiness(box.manager(), box.workspace, 5);
+      expect(codes(report), label).toContain('VSUP_VIBE_VERSION_UNSUPPORTED');
+      expect(codes(report), label).not.toContain('VSUP_PREPARING');
+      expect(report.blockers.find((blocker) => blocker.code === 'VSUP_VIBE_VERSION_UNSUPPORTED')?.details, label).toMatchObject({ reason });
+      expect(box.pins.count, label).toBe(0);
+      expect(box.calls, label).toHaveLength(0);
+    }
+    const kept = await vibeBox({ versions: ['3.1.2'], initial: '3.1.2' });
+    await writeFile(kept.manifest, '{', { mode: 0o600 });
+    await readiness(kept.manager(), kept.workspace, 5);
+    expect(await readFile(kept.manifest, 'utf8')).toBe('{');
+  }, 120_000);
 });
 
 describe('worker changes around a run', () => {
@@ -702,7 +924,7 @@ describe('Antigravity worker refresh at readiness', () => {
     await box.writeAgy('1.5.8', '# swapped\n');
     const report = await readiness(box.manager, box.workspace, 5);
     expect(codes(report)).toEqual(['VSUP_INVALID_STATE']);
-    expect(report.blockers[0]!.details).toMatchObject({ preparation: { status: 'stale' }, worker_change: expect.stringMatching(/changed while its version stayed 1\.5\.8/), prepare_check: expect.stringContaining('prepare check --kit') });
+    expect(report.blockers[0]!.details).toMatchObject({ preparation: { status: 'stale' }, worker_change: expect.stringMatching(/changed while its version stayed 1\.5\.8/), prepare_check: expect.stringMatching(/ prepare check --config /) });
     expect(box.calls).toHaveLength(0);
   }, 60_000);
 

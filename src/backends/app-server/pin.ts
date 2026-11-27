@@ -11,7 +11,7 @@ export type PinFailureReason =
   | 'interpreter-missing' | 'environment-unsupported' | 'environment-mismatch'
   | 'dist-info-missing' | 'dist-info-ambiguous' | 'version-unreadable' | 'version-mismatch'
   | 'record-unreadable' | 'record-malformed' | 'record-mismatch' | 'record-unhashed' | 'record-hash-mismatch'
-  | 'manifest-unreadable' | 'manifest-invalid' | 'manifest-version-mismatch'
+  | 'manifest-missing' | 'manifest-unreadable' | 'manifest-invalid' | 'manifest-version-mismatch'
   | 'script-unlisted' | 'file-missing' | 'file-extra' | 'file-mismatch' | 'file-unsafe'
   | 'limit-exceeded';
 
@@ -398,7 +398,20 @@ async function findUnlisted(located: LocatedEnvironment, listed: ReadonlySet<str
 export async function readPinManifestBytes(file: string, limits?: Partial<PinLimits>): Promise<Buffer> {
   const { maxManifestBytes } = resolveLimits(limits);
   try { return await readBounded(await realpath(file), maxManifestBytes); }
-  catch { throw new PinCheckError('manifest-unreadable', 'The pin manifest cannot be read as a bounded regular file.'); }
+  catch {
+    if (await isAbsentInExistingDirectory(file)) throw new PinCheckError('manifest-missing', 'The pin manifest does not exist. A workspace readiness check writes it on a first install; where earlier pin records remain beside it, or its directory cannot be read, write it again with `vibe-supervisor pin-manifest` once the installed Vibe is the intended one.');
+    throw new PinCheckError('manifest-unreadable', 'The pin manifest cannot be read as a bounded regular file.');
+  }
+}
+
+async function isAbsentInExistingDirectory(file: string): Promise<boolean> {
+  try {
+    await lstat(file);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
+    return stat(path.dirname(file)).then((info) => info.isDirectory(), () => false);
+  }
 }
 
 export async function loadPinManifest(file: string, limits?: Partial<PinLimits>): Promise<PinManifest> {

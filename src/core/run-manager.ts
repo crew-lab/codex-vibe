@@ -48,7 +48,7 @@ import { bindingMismatchError, dispatchBinding, type DispatchBinding } from "./d
 import { candidateEntrypoint, taskAuthorizeCommand } from "./dispatch-command.js";
 import { candidateIdentity, type PreparationFacts, type PreparationStatus, type SettingsChange } from "../preparation/evidence.js";
 import { inspectPreparationLock } from "../preparation/lock.js";
-import { agyBinaryChangedWithoutVersion, decideRefresh, defaultWorkerRefreshDependencies, installIdentity, isUnsettledReadinessPinReason, pinFileLists, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, workerDisplayName, workerUnreadableAfterRunWarning, workerUpdatedDuringRunWarning, type RefreshAction, type RefreshHold, type RefreshOutcome, type RefreshStage, type WorkerRefreshDependencies } from "../preparation/worker-refresh.js";
+import { agyBinaryChangedWithoutVersion, decideRefresh, defaultWorkerRefreshDependencies, hasEarlierPinRecords, installIdentity, isUnsettledReadinessPinReason, pinFileLists, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, workerDisplayName, workerUnreadableAfterRunWarning, workerUpdatedDuringRunWarning, type RefreshAction, type RefreshHold, type RefreshOutcome, type RefreshStage, type WorkerRefreshDependencies } from "../preparation/worker-refresh.js";
 import { verifyTaskInputs, taskInputManifestSchema, type TaskInputManifest } from "../preparation/task-inputs.js";
 
 function assertPreparedManifestScope(manifest: TaskInputManifest, contract: AcceptanceContract | undefined): void {
@@ -167,12 +167,11 @@ const UNKNOWN_BUILD_WARNING = "The identity of the running supervisor build coul
 const LOCK_POLL_MS = 500;
 const INSTALL_POLL_MS = 1000;
 const WORKER_IDENTITY_DEADLINE_MS = 5000;
-const PREPARE_KIT_PLACEHOLDER = "<kit directory>";
 const MAX_BLOCKER_FINDINGS = 5;
 const PIN_FAILURE_MEMORY_MS = 60_000;
 const PIN_RECHECK_NOTE = "Kept for 60 seconds, or until the installed version or its RECORD changes; the next readiness check after that re-pins again, so fixing the files needs no restart.";
 const START_UNSETTLED_HINT = "The worker install is incomplete. A readiness check (vibe_status with workspace and operation) reports whether it is still updating or looks damaged; check readiness before starting again.";
-const START_REFRESH_HINT = "A readiness check (vibe_status with workspace and operation) refreshes the worker pin and preparation after a worker update; check readiness, then start again.";
+const START_REFRESH_HINT = "A readiness check (vibe_status with workspace and operation) writes the worker pin and runs the no-inference preparation when they are due; check readiness, then start again. If readiness cannot do it, run `vibe-supervisor prepare check --config <the server's configuration>`; readiness gives the exact command in prepare_check when the configuration path is known.";
 
 export interface RunManagerOptions {
   policy?: PolicySource;
@@ -187,6 +186,7 @@ export interface RunManagerOptions {
 
 interface ActiveRefresh {
   backend: BackendKind;
+  action: RefreshAction;
   stage: "pinning" | "preparing";
   from?: string | undefined;
   to?: string | undefined;
@@ -245,7 +245,7 @@ export class RunManager {
   private bootBuild: string | undefined;
   private readonly refreshDependencies: WorkerRefreshDependencies;
   private workerRefresh: ActiveRefresh | undefined;
-  private lastRefresh: { outcome: RefreshOutcome; reported: boolean } | undefined;
+  private lastRefresh: { outcome: RefreshOutcome; reported: boolean; at: number; action: RefreshAction } | undefined;
   private providerRefusal: ProviderRefusal | undefined;
   private pinFailure: { identity: string; error: SupervisorError; at: number } | undefined;
   private unsettled: { reason: string; identity: string | null; files: Record<string, unknown>; since: number; checkedAt: number; seenAt: number } | undefined;
@@ -658,7 +658,7 @@ export class RunManager {
     if (!blocker) return this.refreshWarningFor(facts);
     backend?.releaseAdmission?.();
     const workerVersion = await backend?.workerVersion?.().catch(() => null) ?? null;
-    const action = decideRefresh({ backend: this.activeBackendKind, pinReason: pinReasonOf(pinBlocker), facts: facts ?? null, workerVersion });
+    const action = await this.refreshActionFor(this.activeBackendKind, pinBlocker, facts ?? null, workerVersion);
     const unsettled = blocker === pinBlocker && isUnsettledReadinessPinReason(pinReasonOf(pinBlocker));
     const repairable = (blocker === pinBlocker && action === "repin") || (action === "prepare" && blocker === unprepared);
     const hint = unsettled ? START_UNSETTLED_HINT : repairable ? START_REFRESH_HINT : undefined;
@@ -672,19 +672,27 @@ export class RunManager {
     return refreshWarning(this.activeBackendKind, refreshed.from, version, refreshed.settings);
   }
 
+  private async refreshActionFor(backend: BackendKind, pinBlocker: SupervisorError | undefined, facts: PreparationFacts | null, workerVersion: string | null): Promise<RefreshAction> {
+    const pinReason = pinReasonOf(pinBlocker);
+    const earlierPinRecords = pinReason === "manifest-missing" ? await hasEarlierPinRecords(this.config, this.preparationDataDir ?? path.resolve(this.dataDir)) : undefined;
+    return decideRefresh({ backend, pinReason, facts, workerVersion, earlierPinRecords });
+  }
+
   private refreshingError(refresh: Pick<ActiveRefresh, "stage" | "from" | "to">, extra: Record<string, unknown> = {}): Error {
     const name = workerDisplayName(this.activeBackendKind);
     const span = refresh.from || refresh.to ? ` ${refresh.from ?? "unknown"} -> ${refresh.to ?? "unknown"}` : "";
-    const doing = refresh.stage === "pinning" ? "re-pinning the worker manifest" : "re-running the no-inference preparation";
-    return this.preparingError(refresh.stage, `${name}${span} changed; the supervisor is ${doing}. Check readiness again.`, { ...(refresh.from ? { from: refresh.from } : {}), ...(refresh.to ? { to: refresh.to } : {}), ...extra }, REFRESH_RETRY_SECONDS);
+    const doing = refresh.stage === "pinning" ? "pinning the worker manifest" : "running the no-inference preparation";
+    return this.preparingError(refresh.stage, `${name}${span}: the supervisor is ${doing}. Check readiness again.`, { ...(refresh.from ? { from: refresh.from } : {}), ...(refresh.to ? { to: refresh.to } : {}), ...extra }, REFRESH_RETRY_SECONDS);
   }
 
   private preparingError(stage: RefreshStage, message: string, details: Record<string, unknown>, retryAfterSeconds: number): Error {
     return codedError("VSUP_PREPARING", message, { backend: this.activeBackendKind, stage, ...details, retry_after_seconds: retryAfterSeconds }, true);
   }
 
-  private prepareCheckCommand(): string {
-    return [process.execPath, candidateEntrypoint, "prepare", "check", "--kit", PREPARE_KIT_PLACEHOLDER, "--config", this.policy.configPath ?? "<config path>"].map((word) => word.startsWith("<") || /^[A-Za-z0-9_.,:=+@%/-]+$/.test(word) ? word : shellQuote(word)).join(" ");
+  private prepareCheckCommand(): Record<string, string> {
+    const configPath = this.policy.configPath;
+    if (!configPath) return {};
+    return { prepare_check: [process.execPath, candidateEntrypoint, "prepare", "check", "--config", configPath].map((word) => /^[A-Za-z0-9_.,:=+@%/-]+$/.test(word) ? word : shellQuote(word)).join(" ") };
   }
 
   private async beginRefresh(action: RefreshAction, pinTarget: import("../contracts.js").WorkerPinTarget | undefined, recheck = false): Promise<{ stage: RefreshStage; from?: string | undefined; to?: string | undefined; ownerPid?: number; error?: SupervisorError } | undefined> {
@@ -695,7 +703,7 @@ export class RunManager {
     const backend = this.backends.get(kind);
     if (!backend) return undefined;
     let finish!: () => void;
-    const state: ActiveRefresh = { backend: kind, stage: action === "repin" ? "pinning" : "preparing", startedAt: new Date().toISOString(), controller: new AbortController(), done: new Promise<void>((resolve) => { finish = resolve; }), recheck };
+    const state: ActiveRefresh = { backend: kind, action, stage: action === "repin" ? "pinning" : "preparing", startedAt: new Date().toISOString(), controller: new AbortController(), done: new Promise<void>((resolve) => { finish = resolve; }), recheck };
     this.workerRefresh = state;
     let lock: OwnerLock;
     try { lock = await this.refreshDependencies.acquireLock(this.config, this.preparationDataDir ?? path.resolve(this.dataDir)); }
@@ -722,7 +730,7 @@ export class RunManager {
         const admission = backend.admissionCheck ? await backend.admissionCheck("readiness") : undefined;
         const facts = backend.preparationFacts ? await backend.preparationFacts() : null;
         const workerVersion = await backend.workerVersion?.().catch(() => null) ?? null;
-        return { action: decideRefresh({ backend: kind, pinReason: pinReasonOf(pinBlockerOf(admission)), facts, workerVersion }), facts };
+        return { action: await this.refreshActionFor(kind, pinBlockerOf(admission), facts, workerVersion), facts };
       },
       onStage: (stage, from, to) => { state.stage = stage; state.from = from; state.to = to; }
     }, lock, this.refreshDependencies).then((outcome) => { this.finishRefresh(state, outcome); }, (error: unknown) => {
@@ -734,7 +742,7 @@ export class RunManager {
   private finishRefresh(state: ActiveRefresh, outcome: RefreshOutcome): void {
     if (this.workerRefresh === state) this.workerRefresh = undefined;
     if (outcome.kind === "not_needed") return;
-    this.lastRefresh = { outcome, reported: false };
+    this.lastRefresh = { outcome, reported: false, at: this.now(), action: state.action };
     if (outcome.kind === "pin_failed" && outcome.identity) this.pinFailure = { identity: outcome.identity, at: this.now(), error: { ...outcome.error, details: { ...outcome.error.details, rechecked_when: PIN_RECHECK_NOTE } } };
     if (outcome.kind === "prepared" || outcome.kind === "repinned") { this.pinFailure = undefined; this.unsettled = undefined; }
     if (outcome.kind === "install_unsettled") this.trackUnsettled(outcome.reason, outcome.identity, outcome.files);
@@ -873,7 +881,7 @@ export class RunManager {
       next_action: eligible
         ? `Write the exact ${input.operation} request from task_authorize.request_template plus its task to a private file, run task_authorize.argv with the file and an owner reference in place of the placeholders, then start the ${input.operation} with the same request, the returned authorization_id and attempt_id, and readiness_receipt before receipt_expires_at on this same connection. The receipt proves preparation only; it does not authorize the task or guarantee provider availability.`
         : refresh.waitFor
-          ? "The supervisor is refreshing its worker records after a worker update. Call vibe_status again with the same workspace and operation and wait_seconds up to 300; repeat while VSUP_PREPARING is returned."
+          ? "The supervisor is writing its worker records (pin manifest and no-inference preparation) after an install or update. Call vibe_status again with the same workspace and operation and wait_seconds up to 300; repeat while VSUP_PREPARING is returned."
           : "Resolve every blocker and check again. This is a preparation failure, not a Vibe run result; do not substitute another implementer automatically."
     };
     return { body, ...(refresh.waitFor ? { waitFor: refresh.waitFor } : {}) };
@@ -882,7 +890,7 @@ export class RunManager {
   private async readinessRefresh(observed: { firstPass: boolean; earlier: RunManager["lastRefresh"]; policy: ServingPolicy | undefined; executableFound: boolean; admission: BackendAdmission | undefined; facts: PreparationFacts | undefined; unprepared: SupervisorError | undefined; blockers: SupervisorError[]; workerVersion: string | null }): Promise<{ field?: Record<string, unknown>; waitFor?: ReadinessWait }> {
     const { blockers, unprepared } = observed;
     const pinBlocker = pinBlockerOf(observed.admission);
-    const action = observed.executableFound ? decideRefresh({ backend: this.activeBackendKind, pinReason: pinReasonOf(pinBlocker), facts: observed.facts ?? null, workerVersion: observed.workerVersion }) : "none";
+    const action = observed.executableFound ? await this.refreshActionFor(this.activeBackendKind, pinBlocker, observed.facts ?? null, observed.workerVersion) : "none";
     const repaired = (replacement: SupervisorError): void => {
       for (const target of [action === "repin" ? pinBlocker : undefined, unprepared]) {
         const index = target ? blockers.indexOf(target) : -1;
@@ -923,9 +931,10 @@ export class RunManager {
     if (hold === "busy") return { field: { status: "pending", reason: "busy", action } };
     if (hold) return { field: { status: "held", reason: hold, action } };
     const last = this.lastRefresh;
-    if (last && !last.reported && last.outcome.kind === "failed") {
+    if (last && last.outcome.kind === "failed" && (!last.reported || (last.action === action && this.now() - last.at < PIN_FAILURE_MEMORY_MS))) {
       last.reported = true;
       blockers.push(last.outcome.error);
+      if (unprepared) replace(unprepared, { ...unprepared, details: { ...unprepared.details, ...this.prepareCheckCommand() } });
       return { field: { status: "failed", action } };
     }
     if (last && !last.reported && action === "repin" && last.outcome.kind === "pin_failed" && last.outcome.identity === null) {
@@ -1012,13 +1021,14 @@ export class RunManager {
     if (!unprepared || !facts) return;
     const status = facts.status.status;
     const last = this.lastRefresh?.outcome;
-    if (status === "failed" && !facts.interrupted && last?.kind === "prepared" && !last.passed) {
-      replace(unprepared, { ...unprepared, details: { ...unprepared.details, report_path: last.reportPath, findings: last.findings.slice(0, MAX_BLOCKER_FINDINGS) } });
+    if (status === "failed" && !facts.interrupted) {
+      const report = last?.kind === "prepared" && !last.passed ? { report_path: last.reportPath, findings: last.findings.slice(0, MAX_BLOCKER_FINDINGS) } : {};
+      replace(unprepared, { ...unprepared, details: { ...unprepared.details, ...report, ...this.prepareCheckCommand() } });
       return;
     }
     if (status !== "missing" && status !== "stale") return;
     const binaryChanged = agyBinaryChangedWithoutVersion({ backend: this.activeBackendKind, pinReason: null, facts, workerVersion });
-    replace(unprepared, { ...unprepared, details: { ...unprepared.details, ...(binaryChanged ? { worker_change: agyChangeDescription(facts.worker_version, workerVersion) } : {}), prepare_check: this.prepareCheckCommand() } });
+    replace(unprepared, { ...unprepared, details: { ...unprepared.details, ...(binaryChanged ? { worker_change: agyChangeDescription(facts.worker_version, workerVersion) } : {}), ...this.prepareCheckCommand() } });
   }
 
   async status(value: StatusToolInput, wait?: WaitOptions): Promise<Record<string, unknown>> {
@@ -2398,9 +2408,9 @@ function launchFailure(error: SupervisorError): SupervisorError {
 }
 
 function agyChangeDescription(recorded: string | undefined, current: string | null): string {
-  if (!recorded) return "The agy binary changed and the receipt was written before it recorded the worker version, so the change cannot be told from a same-version swap; run prepare check with the kit.";
-  if (current === null) return `The agy binary changed and its current version could not be read (the receipt recorded ${recorded}); it is not re-prepared automatically. Check readiness again, or run prepare check with the kit if this binary is intended.`;
-  return `The agy binary changed while its version stayed ${recorded}; it is not re-prepared automatically. Run prepare check with the kit if this binary is intended.`;
+  if (!recorded) return "The agy binary changed and the receipt was written before it recorded the worker version, so the change cannot be told from a same-version swap; run `vibe-supervisor prepare check --config <the server's configuration>` if this binary is intended; prepare_check gives the exact command when the configuration path is known.";
+  if (current === null) return `The agy binary changed and its current version could not be read (the receipt recorded ${recorded}); it is not re-prepared automatically. Check readiness again, or run \`vibe-supervisor prepare check --config <the server's configuration>\` if this binary is intended; prepare_check gives the exact command when the configuration path is known.`;
+  return `The agy binary changed while its version stayed ${recorded}; it is not re-prepared automatically. Run \`vibe-supervisor prepare check --config <the server's configuration>\` if this binary is intended; prepare_check gives the exact command when the configuration path is known.`;
 }
 
 function pinBlockerOf(admission: BackendAdmission | undefined): SupervisorError | undefined {

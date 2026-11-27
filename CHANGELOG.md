@@ -4,6 +4,15 @@
 
 The supervisor repairs what it can prove safe, and stops only for what needs the owner.
 
+### Added
+
+- Readiness prepares a new supervisor build and a fresh install by itself, with the same no-inference preparation, lock and retryable `VSUP_PREPARING` a worker update already uses. A receipt from another build, or no receipt, is prepared at the next workspace readiness check. On a first install, where neither a pin manifest nor any earlier pin record exists, readiness writes the manifest first, once every installed file matches its `RECORD` hash. A manifest that is gone while a receipt or pin history remains beside it is not written again automatically, and a preparation that ran and failed is still not retried until something changes ([preparation](docs/preparation.md#after-an-install-or-update)).
+- `prepare check` no longer needs `--kit`: without it the packaged conformance script is used; with it the kit is checked against the installed build as before, which confirms a release install. The receipt records which one was used (`kit`: `packaged` or `verified`). Blockers print `prepare check --config <path>` with nothing left to fill in.
+
+### Changed
+
+- A refresh that could not run, and so wrote no receipt, is reported for a minute before the same refresh is tried again, as a refused pin already is. A different refresh that becomes due in that minute starts at once.
+
 ### Fixed
 
 - The no-inference preparation fails when Vibe's `config/read` reports no hook count or no skill count, as every run already does. Before, preparation read a missing count as zero and could pass a worker that each run then rejected.

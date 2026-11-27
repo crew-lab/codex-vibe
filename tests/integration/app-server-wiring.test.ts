@@ -769,7 +769,7 @@ describe('doctor with the app-server backend', () => {
     const report = await runDoctor(doctorConfig(base, { paths: { appServer: fake.shim, vibePinManifest: path.join(base, 'missing-manifest.json') } }));
     const vibe = report.checks.find((check) => check.name === 'vibe');
     expect(vibe?.ok).toBe(false);
-    expect(vibe?.message).toMatch(/pin manifest cannot be read/i);
+    expect(vibe?.message).toMatch(/pin manifest does not exist\. A workspace readiness check writes it on a first install/i);
   });
 });
 

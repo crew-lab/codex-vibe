@@ -105,7 +105,7 @@ function ensurePinManifestPath(document: Document, file: string, notes: string[]
   const manifest = path.join(path.dirname(file), DEFAULT_PIN_MANIFEST_NAME);
   paths.vibe_pin_manifest = manifest;
   document.paths = paths;
-  notes.push(`vibe_pin_manifest: set to ${manifest}; write it on the machine that runs Vibe with \`vibe-supervisor pin-manifest\` before the first run.`);
+  notes.push(`vibe_pin_manifest: set to ${manifest}; the first readiness check on the machine that runs Vibe writes it, or write it there with \`vibe-supervisor pin-manifest\`.`);
   return true;
 }
 

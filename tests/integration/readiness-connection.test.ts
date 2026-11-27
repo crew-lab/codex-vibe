@@ -146,7 +146,7 @@ antigravity = ${JSON.stringify(mockAgy)}
     expect(JSON.parse(prepResult.stdout.trim())).toMatchObject({ status: 'passed' });
 
     const receiptFile = path.join(customConfigDir, 'preparation-receipt.json');
-    expect(await stat(receiptFile).then(() => true, () => false)).toBe(true);
+    expect(JSON.parse(await readFile(receiptFile, 'utf8'))).toMatchObject({ result: 'passed', kit: 'verified' });
 
     // Launch server over isolated stdio connection with --config pointing to the custom config
     const transport = new StdioClientTransport({
@@ -191,11 +191,13 @@ antigravity = ${JSON.stringify(mockAgy)}
     expect(staleReady.preparation.status).toBe('stale');
     expect(staleReady.blockers.map((b) => b.code)).toContain('VSUP_INVALID_STATE');
 
-    // Missing receipt refusal
     await rm(receiptFile);
     const missingReady = await check('review');
     expect(missingReady.eligible).toBe(false);
     expect(missingReady.preparation.status).toBe('missing');
-    expect(missingReady.blockers.map((b) => b.code)).toContain('VSUP_INVALID_STATE');
+    expect(missingReady.blockers.map((b) => b.code)).toEqual(['VSUP_PREPARING']);
+    const prepared = JSON.parse(text(await client.callTool({ name: 'vibe_status', arguments: { workspace, operation: 'review', wait_seconds: 45 } }))) as { eligible: boolean; preparation: { status: string } };
+    expect(prepared).toMatchObject({ eligible: true, preparation: { status: 'passed' } });
+    expect(JSON.parse(await readFile(receiptFile, 'utf8'))).toMatchObject({ result: 'passed', origin: 'automatic', kit: 'packaged' });
   });
 });

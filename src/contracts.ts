@@ -436,7 +436,7 @@ export const REMEDIATION: Record<SupervisorErrorCode, string> = {
   VSUP_PREPARATION_TIMEOUT: "Preparation did not finish within its fixed deadline and no run was created. Check that the workspace, repository and configuration filesystems respond, then check readiness again.",
   VSUP_READINESS_RECEIPT_INVALID: "No run was created and nothing was launched. Call vibe_status with workspace and operation on this same connection, resolve any blockers, and start once with the new readiness_receipt; do not retry the start automatically.",
   VSUP_BUDGET_EXCEEDED: "Increase budgets.<root>.max_cost_usd_per_day in config.toml or wait until earlier runs age out of the 24-hour rolling window.",
-  VSUP_PREPARING: "The supervisor is refreshing its own worker records (pin manifest and no-inference preparation) after a worker update; nothing was started and no attempt was consumed. Check readiness again with vibe_status in workspace mode, passing wait_seconds up to 300 to wait for it, and repeat while this code is returned.",
+  VSUP_PREPARING: "The supervisor is writing its own worker records (pin manifest and no-inference preparation) after a worker or supervisor install or update; nothing was started and no attempt was consumed. Check readiness again with vibe_status in workspace mode, passing wait_seconds up to 300 to wait for it, and repeat while this code is returned.",
 };
 
 export const REASON_REMEDIATION = {
