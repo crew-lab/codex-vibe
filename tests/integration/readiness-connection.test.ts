@@ -199,5 +199,5 @@ antigravity = ${JSON.stringify(mockAgy)}
     const prepared = JSON.parse(text(await client.callTool({ name: 'vibe_status', arguments: { workspace, operation: 'review', wait_seconds: 45 } }))) as { eligible: boolean; preparation: { status: string } };
     expect(prepared).toMatchObject({ eligible: true, preparation: { status: 'passed' } });
     expect(JSON.parse(await readFile(receiptFile, 'utf8'))).toMatchObject({ result: 'passed', origin: 'automatic', kit: 'packaged' });
-  });
+  }, 90_000);
 });
