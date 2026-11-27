@@ -95,7 +95,7 @@ Record every run with `quality-pack.mjs record` when it happens and commit the r
    - the refresh warning after a Vibe update, which should name any setting the new version added or removed;
    - a readiness call while a Vibe update is still installing (`install_unsettled`);
    - a thinking-`high` review cut at the 120-second idle wait.
-6. **On a 2.2.3 build, each repair once:** an install with no `prepare check` goes `VSUP_PREPARING` and then eligible; so does a fresh data directory with no manifest; the Keychain key renamed and then restored goes blocked and then eligible with no restart (note any macOS dialog); then the pack.
+6. **On a 2.2.3 build, each repair once:** an install with no `prepare check` goes `VSUP_PREPARING` and then eligible; so does a fresh data directory with no manifest, receipt or pin history; a manifest deleted while its receipt remains stays blocked until `pin-manifest`; the Keychain key renamed and then restored goes blocked and then eligible with no restart (note any macOS dialog); then the pack.
 7. **agy, once a Google key is on the machine:** preparation, the pack on 1.5.11, an agy update to show the refresh, and one invalid-key run kept as the sample for classifying its failures.
 
 Copy-rules stays open in the owning project: carry forward the undefined digest reference, the missing snapshot parent and the stdout/stderr assertion, reproduce the documented command and run the focused tests before acceptance.
@@ -105,7 +105,7 @@ Copy-rules stays open in the owning project: carry forward the undefined digest 
 The order and the reason for each step are in the [development strategy](planning/development-strategy.md#what-we-work-on).
 
 1. **Release 2.2.2** (owner, 2026-11-23), from the build tested on 2026-11-21. The release commit is made (2026-11-27) and dates the changelog. Still to do, in this order: the worker builds, prepares and runs the pack on that commit's archive (step 1 above) and reports its hash and checksums; then, on the owner's word, that same archive is tagged and published from the worker machine.
-2. **2.2.3, the supervisor repairs what it can prove safe,** one commit each: preparation requires the hook and skill counts a run requires; readiness prepares a new build and a fresh install by itself; any bundled Vibe skill is accepted by its origin (the owner's decision on ADR 0006); readiness finds the Vibe key in the Keychain; a retryable failure carries the wait and the authorize command, and the coordinator retries it once.
+2. **2.2.3, the supervisor repairs what it can prove safe.** Written on 2026-11-27 and tested with the fake worker only: preparation requires the hook and skill counts a run requires; readiness prepares a new build and a fresh install by itself (`--kit` is optional and confirms a release install); readiness finds the Vibe key in the Keychain. Not started: any bundled Vibe skill accepted by its origin (the owner's decision on ADR 0006), and a retryable failure that carries the wait and the authorize command so the coordinator retries it once (after the delegation through Codex).
 3. **A worker rule that spellings agree** where an option, key or field is defined, parsed and used, as its own five-run set after the brief's.
 4. **The correction's turn budget,** once a record shows where its 25 turns went.
 5. **The skill's templates and correction procedure as reference files,** after the delegation through Codex.
@@ -136,7 +136,7 @@ git clone https://github.com/crew-lab/codex-vibe.git vibe-supervisor && cd vibe-
 CACHE="$PWD/.npm-offline-cache" && node -e 'const l=require("./package-lock.json");const s=new Set();for(const[k,v]of Object.entries(l.packages)){if(!k||v.link||!v.version)continue;s.add((v.name||k.slice(k.lastIndexOf("node_modules/")+13))+"@"+v.version)}console.log([...s].join("\n"))' | xargs -P 8 -n 1 npm cache add --cache "$CACHE" && VIBE_SUPERVISOR_TEST_NPM_CACHE="$CACHE" npm run package:rc
 ```
 
-Install the archive and configure it as in [local operation](docs/local-operation.md). Vibe runs only on the machine that has it installed: run `vibe-supervisor pin-manifest`, then `vibe-supervisor prepare check --kit <absolute path of the kit> --config "$CONFIG"` once, because readiness and every start need its pass. After a Vibe or agy update, readiness re-pins and re-prepares by itself ([preparation](docs/preparation.md#after-a-worker-update)); rerun the quality pack.
+Install the archive and configure it as in [local operation](docs/local-operation.md). Vibe runs only on the machine that has it installed. On 2.2.2, run `vibe-supervisor pin-manifest`, then `vibe-supervisor prepare check --kit <absolute path of the kit> --config "$CONFIG"` once, because readiness and every start need its pass. From 2.2.3 the first workspace readiness check pins and prepares by itself, and `prepare check --kit` only confirms a release install. After a Vibe or agy update, readiness re-pins and re-prepares by itself ([preparation](docs/preparation.md#after-a-worker-update)); rerun the quality pack.
 
 ## Pointers
 
