@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.3 — unreleased
+
+The supervisor repairs what it can prove safe, and stops only for what needs the owner.
+
 ## 2.2.2 — 2026-11-27
 
 A worker update no longer stops work until someone repairs it by hand.
