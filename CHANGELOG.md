@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.2 — unreleased
+## 2.2.2 — 2026-11-27
 
 A worker update no longer stops work until someone repairs it by hand.
 
