@@ -517,8 +517,8 @@ async function main(argv) {
         const configRead = await stage('config/read', async () => call(protocol.buildConfigRead(sessionId), (val) => protocol.parseConfigReadResult(val, { vibeVersion: pinned })));
         lap('readback_before_thinking');
         const before = readback.compareReadback(plan.expectation, { sessionStart: started, runtime: firstRuntime.value, effective: firstEffective.value }, { checkThinking: false });
-        if ((configRead.value.hooksCount ?? 0) !== 0) before.push({ path: 'config/read.hooksCount', expected: 0, actual: configRead.value.hooksCount });
-        if ((configRead.value.skillsCount ?? 0) !== 0) before.push({ path: 'config/read.skillsCount', expected: 0, actual: configRead.value.skillsCount });
+        if (configRead.value.hooksCount !== 0) before.push({ path: 'config/read.hooksCount', expected: 0, actual: configRead.value.hooksCount });
+        if (configRead.value.skillsCount !== 0) before.push({ path: 'config/read.skillsCount', expected: 0, actual: configRead.value.skillsCount });
 
         const write = await stage('config/model/write', async () => call(sessionConfig.buildThinkingWrite(sessionId, plan), protocol.parseConfigModelWriteResult));
         lap('thinking_write');

@@ -4,6 +4,10 @@
 
 The supervisor repairs what it can prove safe, and stops only for what needs the owner.
 
+### Fixed
+
+- The no-inference preparation fails when Vibe's `config/read` reports no hook count or no skill count, as every run already does. Before, preparation read a missing count as zero and could pass a worker that each run then rejected.
+
 ## 2.2.2 — 2026-11-27
 
 A worker update no longer stops work until someone repairs it by hand.

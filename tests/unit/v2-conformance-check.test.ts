@@ -228,6 +228,18 @@ describe('v2 conformance check against the scripted fake app-server', () => {
     expect(text).not.toContain('vsup-conformance-placeholder');
   }, 60_000);
 
+  it('fails when config/read reports no hook or skill count, as a run does', async () => {
+    const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), {
+      scenario: { name: 'config-read-without-counts', omit: { 'config/read': ['hooksCount', 'skillsCount'] } }
+    });
+    const result = await runCheck(['--manifest', fake.manifest, '--executable', fake.appServer, '--mode', 'review']);
+
+    expect(result.code).toBe(1);
+    expect(result.report.result).toBe('fail');
+    const paths = findings(result.report).filter((item) => item.id === 'readback-mismatch').map((item) => at(item, 'details.path'));
+    expect(paths).toEqual(expect.arrayContaining(['config/read.hooksCount', 'config/read.skillsCount']));
+  }, 60_000);
+
   it('reports every read-back mismatch, still shuts the server down and exits non-zero', async () => {
     const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), {
       scenario: { name: 'mismatch', runtime: { hooksCount: 1, bypassToolPermissions: true }, effectiveConfig: { enable_telemetry: true } }
