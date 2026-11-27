@@ -21,7 +21,7 @@ import { redactSecrets, StreamingRedactor } from '../security/redaction.js';
 import { APP_VERSION } from '../version.js';
 import { buildTaskPrompt, promptTakesListing } from '../core/task-prompt.js';
 import { ApprovalHandler, isWriteTool, type ApprovalHandlerOptions, type ApprovalRecord, type PendingApproval } from './app-server/approvals.js';
-import { environmentCredentialPresence, resolveCredential, type CredentialResolution, type ResolvedCredential } from './app-server/credentials.js';
+import { environmentCredentialPresence, KeychainMemo, resolveCredential, type CredentialPresence, type CredentialResolution, type ResolvedCredential } from './app-server/credentials.js';
 import { EventProcessor, auditSessionHistory, unfinishedEffectFatal, type EffectRecord, type EventFatal, type EventSignal, type HistoryAudit } from './app-server/events.js';
 import {
   JsonRpcClient, JsonRpcClosedError, JsonRpcFatalError, JsonRpcServerError, JsonRpcTimeoutError,
@@ -1098,6 +1098,7 @@ export class AppServerBackend implements SupervisorBackend {
   private readonly timing: AppServerTiming;
   private readonly runOptions: AppServerBackendOptions;
   private admittedCredential: ResolvedCredential | undefined;
+  private readonly keychain = new KeychainMemo();
 
   constructor(private readonly config: SupervisorConfig, private readonly options: AppServerBackendOptions = {}) {
     this.timing = { ...DEFAULT_APP_SERVER_TIMING, ...options.timing };
@@ -1155,10 +1156,27 @@ export class AppServerBackend implements SupervisorBackend {
     } catch (error) { throw toSupervisorError(error, []); }
   }
 
-  private async startCredential(): Promise<CredentialResolution> {
+  private async lookUpForStart(): Promise<CredentialResolution> {
     const resolution = await (this.options.resolveCredential ?? resolveCredential)();
+    if (resolution.status !== 'environment' && resolution.status !== 'skipped-platform') this.keychain.record(resolution.status, resolution.credential !== undefined);
+    return resolution;
+  }
+
+  private async startCredential(): Promise<CredentialResolution> {
+    const resolution = await this.lookUpForStart();
     this.admittedCredential = resolution.credential;
     return resolution;
+  }
+
+  private async readinessCredential(pinBlocked: boolean): Promise<CredentialPresence> {
+    const { environment, platform } = this.options.credentialEnvironment ?? { environment: process.env, platform: process.platform };
+    const presence = environmentCredentialPresence(environment, platform);
+    if (presence.status !== 'unknown' || pinBlocked) return presence;
+    return this.keychain.presence(this.options.resolveCredential ?? (() => resolveCredential({ environment, platform })));
+  }
+
+  private forgetOnAuthFailure(error: SupervisorError | undefined): void {
+    if (error?.code === 'VSUP_AUTH_REQUIRED') this.keychain.forget();
   }
 
   async admissionCheck(stage: AdmissionStage): Promise<BackendAdmission> {
@@ -1167,8 +1185,7 @@ export class AppServerBackend implements SupervisorBackend {
     try { await (stage === 'start' ? this.verifiedLaunchTarget() : this.manifestMatchesInstall()); }
     catch (error) { pin = 'failed'; blockers.push(toSupervisorError(error, [])); }
     if (stage === 'readiness') {
-      const { environment, platform } = this.options.credentialEnvironment ?? { environment: process.env, platform: process.platform };
-      const credential = environmentCredentialPresence(environment, platform);
+      const credential = await this.readinessCredential(blockers.length > 0);
       if (credential.status === 'absent') blockers.push(missingMistralCredential(credential.source));
       return { credential, pin, blockers };
     }
@@ -1251,7 +1268,7 @@ export class AppServerBackend implements SupervisorBackend {
     if (preparation.status !== 'passed') throw supervisorError('VSUP_INVALID_STATE', 'Matching candidate conformance is required before dispatch. Check readiness first; it runs the no-inference preparation when one is due.', { preparation });
     const admitted = this.admittedCredential;
     this.admittedCredential = undefined;
-    const resolution: CredentialResolution = admitted ? { status: 'environment', detail: '', credential: admitted } : await (this.options.resolveCredential ?? resolveCredential)();
+    const resolution: CredentialResolution = admitted ? { status: 'environment', detail: '', credential: admitted } : await this.lookUpForStart();
     if (!resolution.credential) throw missingMistralCredential(resolution.status, resolution.detail);
     let plan: SessionConfigPlan;
     let anchors: ReturnType<typeof workspaceAnchors>;
@@ -1260,11 +1277,13 @@ export class AppServerBackend implements SupervisorBackend {
       plan = buildSessionConfig({ mode: input.mode, workspace: input.workerWorkspace, runDirectory: input.runDirectory, maxTurns: input.limits.maxTurns, excludedGlobs: denylistAnchors(input.exclusions, input.cwd, input.workerWorkspace), ...(this.config.vibeReviewThinking === undefined ? {} : { reviewThinking: this.config.vibeReviewThinking }), ...(this.config.vibeEditThinking === undefined ? {} : { editThinking: this.config.vibeEditThinking }), ...(this.config.vibeModel === undefined ? {} : { model: this.config.vibeModel }) });
     } catch (error) { throw toSupervisorError(error, []); }
     const listing = promptTakesListing(input) ? await buildWorkspaceListing(input.workerWorkspace, this.options.listing, anchors) : NO_LISTING;
+    const watched: BackendCallbacks = { ...callbacks, onState: (state, update) => { this.forgetOnAuthFailure(update?.error); return callbacks.onState(state, update); } };
     const run = new AppServerRun({
-      input, callbacks, preparation, options: this.runOptions, timing: this.timing, executable: verified.executable, pin: verified.pin, plan, listing,
+      input, callbacks: watched, preparation, options: this.runOptions, timing: this.timing, executable: verified.executable, pin: verified.pin, plan, listing,
       credential: resolution.credential, expectedVersion: verified.pin?.vibeVersion ?? this.expectedVersion()
     });
-    return run.start();
+    try { return await run.start(); }
+    catch (error) { this.forgetOnAuthFailure(isSupervisorError(error) ? error : undefined); throw error; }
   }
 
   async cancel(handle: BackendRunHandle, reason?: SupervisorErrorCode): Promise<void> {

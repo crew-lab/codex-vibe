@@ -1886,3 +1886,102 @@ describe('app-server backend through the run manager: pin, ledger and export', (
     await expect(exportReport({ directory, output: path.join(base, 'bundle-without-ledger') })).rejects.toThrow('approval ledger listed in the run artifacts is missing');
   }, 90_000);
 });
+
+describe('app-server backend: readiness looks for the key in the Keychain', () => {
+  type Answer = { status: CredentialResolution['status']; key?: string };
+  function keychainHarness(scenario: string, answers: Answer[], environment: NodeJS.ProcessEnv = {}, extra: AppServerBackendOptions = {}): { harness: Harness; lookups: () => number } {
+    let lookups = 0;
+    const harness = new Harness(scenario, { options: {
+      ...extra,
+      credentialEnvironment: { environment, platform: 'darwin' },
+      resolveCredential: async (): Promise<CredentialResolution> => {
+        const answer = answers[Math.min(lookups, answers.length - 1)]!;
+        lookups += 1;
+        return { status: answer.status, detail: '', credential: answer.key ? new ResolvedCredential(answer.key) : undefined };
+      }
+    } });
+    return { harness, lookups: () => lookups };
+  }
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('blocks readiness on a key that is not found and admits it once the key is added, with no new server', async () => {
+    const { harness, lookups } = keychainHarness('allowed-call', [{ status: 'not-found' }, { status: 'not-found' }, { status: 'keychain', key: SECRET }]);
+    const missing = await harness.backend.admissionCheck('readiness');
+    expect(missing).toMatchObject({ credential: { status: 'absent', source: 'not-found' } });
+    expect(missing.blockers).toContainEqual(expect.objectContaining({ code: 'VSUP_AUTH_REQUIRED', details: expect.objectContaining({ credential_status: 'not-found' }) }));
+    expect((await harness.backend.admissionCheck('readiness')).blockers).toHaveLength(1);
+    const found = await harness.backend.admissionCheck('readiness');
+    expect(found).toEqual({ credential: { status: 'present', source: 'keychain' }, pin: 'verified', blockers: [] });
+    expect(lookups()).toBe(3);
+  });
+
+  it.each(['timeout', 'locked'] as const)('reports %s as unknown without blocking and does not look again within the interval', async (status) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { harness, lookups } = keychainHarness('allowed-call', [{ status }, { status: 'keychain', key: SECRET }]);
+    expect(await harness.backend.admissionCheck('readiness')).toEqual({ credential: { status: 'unknown', source: status }, pin: 'verified', blockers: [] });
+    vi.setSystemTime(Date.now() + 30_000);
+    expect(await harness.backend.admissionCheck('readiness')).toEqual({ credential: { status: 'unknown', source: status }, pin: 'verified', blockers: [] });
+    expect(lookups()).toBe(1);
+    vi.setSystemTime(Date.now() + 31_000);
+    expect(await harness.backend.admissionCheck('readiness')).toMatchObject({ credential: { status: 'present', source: 'keychain' }, blockers: [] });
+    expect(lookups()).toBe(2);
+  });
+
+  it('treats a lookup that throws as unknown and does not block', async () => {
+    const harness = new Harness('allowed-call', { options: {
+      credentialEnvironment: { environment: {}, platform: 'darwin' },
+      resolveCredential: async (): Promise<CredentialResolution> => { throw new Error('keychain exploded'); }
+    } });
+    expect(await harness.backend.admissionCheck('readiness')).toEqual({ credential: { status: 'unknown', source: 'error' }, pin: 'verified', blockers: [] });
+  });
+
+  it('looks a found key up once across readiness calls and concurrent callers, and never holds the key in the result', async () => {
+    const { harness, lookups } = keychainHarness('allowed-call', [{ status: 'keychain', key: SECRET }]);
+    const results = [...await Promise.all([harness.backend.admissionCheck('readiness'), harness.backend.admissionCheck('readiness')]), await harness.backend.admissionCheck('readiness')];
+    for (const result of results) {
+      expect(result).toEqual({ credential: { status: 'present', source: 'keychain' }, pin: 'verified', blockers: [] });
+      expect(JSON.stringify(result)).not.toContain(SECRET);
+    }
+    expect(lookups()).toBe(1);
+  });
+
+  it('does not look in the Keychain at readiness when the pin already blocks', async () => {
+    const pin = { verify: async () => { throw new PinCheckError('file-mismatch', 'Installed files differ from the pinned digests.'); } };
+    const { harness, lookups } = keychainHarness('allowed-call', [{ status: 'keychain', key: SECRET }], {}, { pin });
+    expect(await harness.backend.admissionCheck('readiness')).toMatchObject({ credential: { status: 'unknown', source: 'keychain-not-checked' }, pin: 'failed' });
+    expect(lookups()).toBe(0);
+  });
+
+  it('looks again at readiness after the provider rejects the key at a start', async () => {
+    const { harness, lookups } = keychainHarness('session-start-unauthorized', [{ status: 'keychain', key: SECRET }]);
+    expect(await harness.backend.admissionCheck('readiness')).toMatchObject({ credential: { status: 'present', source: 'keychain' } });
+    expect(await harness.backend.admissionCheck('readiness')).toMatchObject({ credential: { status: 'present', source: 'keychain' } });
+    expect(lookups()).toBe(1);
+    expect((await rejection(harness.start())).code).toBe('VSUP_AUTH_REQUIRED');
+    const afterStart = lookups();
+    expect(await harness.backend.admissionCheck('readiness')).toMatchObject({ credential: { status: 'present', source: 'keychain' } });
+    expect(lookups()).toBe(afterStart + 1);
+  });
+
+  it('reports unknown at readiness after a start finds the Keychain locked, and looks again after the interval', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { harness, lookups } = keychainHarness('allowed-call', [{ status: 'keychain', key: SECRET }, { status: 'locked' }, { status: 'keychain', key: SECRET }]);
+    expect(await harness.backend.admissionCheck('readiness')).toMatchObject({ credential: { status: 'present', source: 'keychain' } });
+    const refused = await harness.backend.admissionCheck('start');
+    expect(refused.blockers).toContainEqual(expect.objectContaining({ code: 'VSUP_AUTH_REQUIRED', details: expect.objectContaining({ credential_status: 'locked' }) }));
+    harness.backend.releaseAdmission();
+    expect(await harness.backend.admissionCheck('readiness')).toEqual({ credential: { status: 'unknown', source: 'locked' }, pin: 'verified', blockers: [] });
+    expect(lookups()).toBe(2);
+    vi.setSystemTime(Date.now() + 61_000);
+    expect(await harness.backend.admissionCheck('readiness')).toMatchObject({ credential: { status: 'present', source: 'keychain' }, blockers: [] });
+    expect(lookups()).toBe(3);
+  });
+
+  it('never consults the Keychain when MISTRAL_API_KEY is set', async () => {
+    const { harness, lookups } = keychainHarness('allowed-call', [{ status: 'keychain', key: SECRET }], { MISTRAL_API_KEY: SECRET });
+    expect(await harness.backend.admissionCheck('readiness')).toEqual({ credential: { status: 'present', source: 'environment' }, pin: 'verified', blockers: [] });
+    expect(await harness.backend.admissionCheck('readiness')).toMatchObject({ credential: { status: 'present', source: 'environment' } });
+    expect(lookups()).toBe(0);
+  });
+});

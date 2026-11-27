@@ -8,6 +8,7 @@ The supervisor repairs what it can prove safe, and stops only for what needs the
 
 - Readiness prepares a new supervisor build and a fresh install by itself, with the same no-inference preparation, lock and retryable `VSUP_PREPARING` a worker update already uses. A receipt from another build, or no receipt, is prepared at the next workspace readiness check. On a first install, where neither a pin manifest nor any earlier pin record exists, readiness writes the manifest first, once every installed file matches its `RECORD` hash. A manifest that is gone while a receipt or pin history remains beside it is not written again automatically, and a preparation that ran and failed is still not retried until something changes ([preparation](docs/preparation.md#after-an-install-or-update)).
 - `prepare check` no longer needs `--kit`: without it the packaged conformance script is used; with it the kit is checked against the installed build as before, which confirms a release install. The receipt records which one was used (`kit`: `packaged` or `verified`). Blockers print `prepare check --config <path>` with nothing left to fill in.
+- Readiness looks for the Mistral key in the macOS Keychain when `MISTRAL_API_KEY` is not set. A key that is not there blocks readiness with the existing remedy, and adding it is seen at the next readiness check with no restart; a Keychain that is locked, denies access or does not answer is reported as unknown and does not block. Only the fact that a key was found is remembered, never the key.
 
 ### Changed
 

@@ -549,15 +549,23 @@ describe('end to end through the MCP surface with the fake app-server', () => {
     for (const text of [JSON.stringify(ready), JSON.stringify(present), JSON.stringify(started), JSON.stringify(result), events, readFileSync(path.join(stack.data, 'runs', runId, 'meta.json'), 'utf8')]) expect(text).not.toContain(SECRET);
   }, 60_000);
 
-  it('does not look in the keychain at readiness on macOS and leaves an unchecked credential unknown, not blocking', async () => {
+  it('looks in the keychain at readiness on macOS, blocks on a missing key, and admits a key added later without a restart', async () => {
+    const keychain: { stored?: ResolvedCredential } = {};
     let lookups = 0;
     const stack = await buildStack('allowed-call', { backend: {
       credentialEnvironment: { environment: {}, platform: 'darwin' },
-      resolveCredential: async (): Promise<CredentialResolution> => { lookups += 1; return { status: 'environment', detail: '', credential: new ResolvedCredential(SECRET) }; }
+      resolveCredential: async (): Promise<CredentialResolution> => { lookups += 1; return keychain.stored ? { status: 'keychain', detail: '', credential: keychain.stored } : { status: 'not-found', detail: 'ai.mistral.vibe=not-found,vibe=not-found', credential: undefined }; }
     } });
+    const missing = await call(stack.client, 'vibe_status', { workspace: stack.source, operation: 'review' });
+    expect(missing).toMatchObject({ eligible: false, admission: { credential: { status: 'absent', source: 'not-found' } } });
+    expect(missing.blockers).toContainEqual(expect.objectContaining({ code: 'VSUP_AUTH_REQUIRED' }));
+    keychain.stored = new ResolvedCredential(SECRET);
     const ready = await call(stack.client, 'vibe_status', { workspace: stack.source, operation: 'review' });
-    expect(ready).toMatchObject({ eligible: true, admission: { credential: { status: 'unknown', source: 'keychain-not-checked' } } });
-    expect(lookups).toBe(0);
+    expect(ready).toMatchObject({ eligible: true, admission: { credential: { status: 'present', source: 'keychain' } } });
+    const lookupsAfterFound = lookups;
+    await call(stack.client, 'vibe_status', { workspace: stack.source, operation: 'review' });
+    expect(lookups).toBe(lookupsAfterFound);
+    expect(JSON.stringify([missing, ready])).not.toContain(SECRET);
   }, 60_000);
 
   it('refuses a start whose preparation went stale after readiness without spending the grant, and the same grant starts once it is current again', async () => {

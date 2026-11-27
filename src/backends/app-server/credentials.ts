@@ -159,6 +159,50 @@ export interface CredentialPresence {
   source: string;
 }
 
+export const KEYCHAIN_NO_ANSWER_MEMO_MS = 60_000;
+
+export function keychainPresence(status: CredentialStatus, found: boolean): CredentialPresence {
+  if (found) return { status: 'present', source: 'keychain' };
+  if (status === 'not-found' || status === 'skipped-platform') return { status: 'absent', source: status };
+  return { status: 'unknown', source: status };
+}
+
+export class KeychainMemo {
+  #found = false;
+  #noAnswer: { source: string; until: number } | undefined;
+  #lookup: Promise<CredentialPresence> | undefined;
+  #generation = 0;
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  presence(lookUp: () => Promise<CredentialResolution>): Promise<CredentialPresence> {
+    if (this.#found) return Promise.resolve({ status: 'present', source: 'keychain' });
+    if (this.#noAnswer && this.now() < this.#noAnswer.until) return Promise.resolve({ status: 'unknown', source: this.#noAnswer.source });
+    this.#lookup ??= this.#lookUp(lookUp).finally(() => { this.#lookup = undefined; });
+    return this.#lookup;
+  }
+
+  record(status: CredentialStatus, found: boolean): CredentialPresence {
+    const presence = keychainPresence(status, found);
+    this.#found = found;
+    this.#noAnswer = presence.status === 'unknown' ? { source: presence.source, until: this.now() + KEYCHAIN_NO_ANSWER_MEMO_MS } : undefined;
+    return presence;
+  }
+
+  forget(): void {
+    this.#generation += 1;
+    this.#found = false;
+    this.#noAnswer = undefined;
+  }
+
+  async #lookUp(lookUp: () => Promise<CredentialResolution>): Promise<CredentialPresence> {
+    const generation = this.#generation;
+    const resolution = await Promise.resolve().then(lookUp).catch((): CredentialResolution => ({ status: 'error', detail: '', credential: undefined }));
+    const found = resolution.credential !== undefined;
+    return generation === this.#generation ? this.record(resolution.status, found) : keychainPresence(resolution.status, found);
+  }
+}
+
 export function environmentCredentialPresence(environment: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): CredentialPresence {
   if (environment[CREDENTIAL_ENV]) return { status: 'present', source: 'environment' };
   return platform === 'darwin' ? { status: 'unknown', source: 'keychain-not-checked' } : { status: 'absent', source: 'skipped-platform' };
