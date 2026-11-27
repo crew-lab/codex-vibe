@@ -5,8 +5,8 @@
 ## Where things are
 
 - **Released:** v2.2.1 (2026-11-15) ([changelog](CHANGELOG.md)). `agy` remains opt-in and experimental.
-- **2.2.2: the release commit is made and not yet tagged.** It is the commit `docs(release): prepare 2.2.2 changelog and handoff`, and CI passed on it on Node 20 and 24. The worker builds and tests the archive from that commit (step 1 under Next), and the tag goes on that commit, not on a later head of `main`.
-- **2.2.3: three of its five steps are written** and tested with the fake worker only. Until 2.2.2 is tagged they stay off `main`, on the branch `work/2.2.3`, because the worker builds from `main`.
+- **2.2.2: the release commit is made and not yet tagged.** It is `3c95a61`, `docs(release): prepare 2.2.2 changelog and handoff`, and CI passed on it on Node 20 and 24. The worker builds and tests the archive from that commit (step 1 under Next), and the tag goes on that commit. The head of `main` is already 2.2.3 work, so 2.2.2 is never built from it.
+- **2.2.3: three of its five steps are written** and on `main` (owner, 2026-11-27). They are tested with the fake worker only, and CI passes on Node 20 and 24.
 - **The last worker trial** was on 2026-11-21: the 2.2.2 build on Vibe 3.1.3, preparation passed and the pack passed 4 of 4. Nothing since has run on a worker, and no trial has gone through Codex itself.
 
 ## What works
@@ -34,7 +34,7 @@ Written and tested with the fake worker only, in the 2.2.2 build:
 - the coordinator skill and agent file hold each rule once;
 - the stock-export brief with exact spellings and bytes, passed by four stand-in workers ([answers](research/evidence/stock-export-brief-standin-20261120/README.md)).
 
-Written and tested with the fake worker only, on `work/2.2.3`:
+Written and tested with the fake worker only, in 2.2.3 on `main`:
 
 - the no-inference preparation fails on a missing hook or skill count, as a run does;
 - readiness prepares a new supervisor build and a fresh install by itself; `prepare check` no longer needs `--kit`, which now only confirms a release install;
@@ -74,7 +74,7 @@ The 2.2.1 release candidate was built and verified on the worker machine on 2026
 
 Record every run with `quality-pack.mjs record` when it happens and commit the records under `research/evidence/`; a saved run is not there later. A new build needs its `prepare check --kit` once, until 2.2.3 prepares it by itself.
 
-1. **The release archive.** Build 2.2.2 with `package:rc` from the release commit, install it, run `prepare check --kit` and the four pack tasks once each, and report the candidate hash and the checksums. The release commit changed only the changelog and this page, so the candidate hash should again be `35f2389097d816c633d9868973cf4b6706c1e121fe8aab74749b30802d7b2498`, as on 2026-11-21; if it differs, report that before anything else. Do this before the tag (owner, 2026-11-23): that archive is the one that is published, so keep `release/` as built.
+1. **The release archive.** Check out the release commit `3c95a61` (the head of `main` is 2.2.3), build 2.2.2 there with `package:rc`, install it, run `prepare check --kit` and the four pack tasks once each, and report the candidate hash and the checksums. The release commit changed only the changelog and this page, so the candidate hash should again be `35f2389097d816c633d9868973cf4b6706c1e121fe8aab74749b30802d7b2498`, as on 2026-11-21; if it differs, report that before anything else. Do this before the tag (owner, 2026-11-23): that archive is the one that is published, so keep `release/` as built.
 2. **One delegation through Codex itself,** a review and an edit, before anything else: once with the skill and the agent file from `719e21c` and once with the released ones. Note whether the skill loads, the approval prompts and the tool timeout in force; `doctor` should report the registration items. This is the test for the skill changes and for the read-only mark on `vibe_status`.
 3. **The hard edit with the new brief, five times.** Record the hidden-test result of each and give every rejection its cause. The earlier brief passed 3 of 5 on its patch and 2 of 5 end to end. Change nothing else in this set.
 4. **Thinking for edits, its own five runs.** Set `vibe_edit_thinking = "high"`, restart, let readiness re-prepare, and run the hard edit five times. Compare the causes, the pass rate, tokens and seconds with step 3. Remove the setting afterwards.
@@ -94,7 +94,7 @@ Copy-rules stays open in the owning project: carry forward the undefined digest 
 The order and the reason for each step are in the [development strategy](planning/development-strategy.md#what-we-work-on).
 
 1. **Release 2.2.2** (owner, 2026-11-23), from the build tested on 2026-11-21. The release commit is made (2026-11-27) and dates the changelog. Still to do, in this order: the worker builds, prepares and runs the pack on that commit's archive (step 1 above) and reports its hash and checksums; then, on the owner's word, that same archive is tagged and published from the worker machine.
-2. **2.2.3, the supervisor repairs what it can prove safe.** On the branch `work/2.2.3`, to be merged into `main` once 2.2.2 is tagged. Written on 2026-11-27 and tested with the fake worker only: preparation requires the hook and skill counts a run requires; readiness prepares a new build and a fresh install by itself (`--kit` is optional and confirms a release install); readiness finds the Vibe key in the Keychain. Not started: any bundled Vibe skill accepted by its origin (the owner's decision on ADR 0006), and a retryable failure that carries the wait and the authorize command so the coordinator retries it once (after the delegation through Codex).
+2. **2.2.3, the supervisor repairs what it can prove safe.** On `main`. Written on 2026-11-27 and tested with the fake worker only: preparation requires the hook and skill counts a run requires; readiness prepares a new build and a fresh install by itself (`--kit` is optional and confirms a release install); readiness finds the Vibe key in the Keychain. Not started: any bundled Vibe skill accepted by its origin (the owner's decision on ADR 0006), and a retryable failure that carries the wait and the authorize command so the coordinator retries it once (after the delegation through Codex).
 3. **A worker rule that spellings agree** where an option, key or field is defined, parsed and used, as its own five-run set after the brief's.
 4. **The correction's turn budget,** once a record shows where its 25 turns went.
 5. **The skill's templates and correction procedure as reference files,** after the delegation through Codex.
