@@ -1274,7 +1274,7 @@ export class AppServerBackend implements SupervisorBackend {
     let anchors: ReturnType<typeof workspaceAnchors>;
     try {
       anchors = workspaceAnchors(input.exclusions, input.cwd);
-      plan = buildSessionConfig({ mode: input.mode, workspace: input.workerWorkspace, runDirectory: input.runDirectory, maxTurns: input.limits.maxTurns, excludedGlobs: denylistAnchors(input.exclusions, input.cwd, input.workerWorkspace), ...(this.config.vibeReviewThinking === undefined ? {} : { reviewThinking: this.config.vibeReviewThinking }), ...(this.config.vibeEditThinking === undefined ? {} : { editThinking: this.config.vibeEditThinking }), ...(this.config.vibeModel === undefined ? {} : { model: this.config.vibeModel }) });
+      plan = buildSessionConfig({ vibeVersion: verified.pin?.vibeVersion ?? this.expectedVersion(), mode: input.mode, workspace: input.workerWorkspace, runDirectory: input.runDirectory, maxTurns: input.limits.maxTurns, excludedGlobs: denylistAnchors(input.exclusions, input.cwd, input.workerWorkspace), ...(this.config.vibeReviewThinking === undefined ? {} : { reviewThinking: this.config.vibeReviewThinking }), ...(this.config.vibeEditThinking === undefined ? {} : { editThinking: this.config.vibeEditThinking }), ...(this.config.vibeModel === undefined ? {} : { model: this.config.vibeModel }) });
     } catch (error) { throw toSupervisorError(error, []); }
     const listing = promptTakesListing(input) ? await buildWorkspaceListing(input.workerWorkspace, this.options.listing, anchors) : NO_LISTING;
     const watched: BackendCallbacks = { ...callbacks, onState: (state, update) => { this.forgetOnAuthFailure(update?.error); return callbacks.onState(state, update); } };

@@ -1,0 +1,7 @@
+# Worker updates, 2026-11-23
+
+The installed 2.2.2 candidate built from `70b2c16` (candidate SHA-256 `35f2389097d816c633d9868973cf4b6706c1e121fe8aab74749b30802d7b2498`) was tested using the previously prepared separate Vibe and Antigravity configurations and a standalone connection.
+
+Vibe changed from 3.1.3 to 3.1.4. Readiness reported `VSUP_PREPARING`, re-pinned 3.1.4 and ran preparation automatically. Preparation failed closed: both review and edit read-back reported unexpected `runtime.issues` and missing `read_file` denylist; edit also reported missing `write_file` and `edit` denylists. The sanitized report SHA-256 was `7552c69d43fff9d64d53902cc25840614ff0c4c4abf8dc1a842adabacad65ff9`. The supervisor refused dispatch. No hosted run or quality score was obtained. Vibe 3.1.4's installed agent registry says settings it considers disallowed in an agent are ignored; that is consistent with the reported runtime issue, but the exact ignored setting is truncated in the preparation finding. The refresh did not yield a successful setting-change warning.
+
+Antigravity changed from 1.5.11 to 1.5.15. Readiness reported `VSUP_PREPARING`, then automatic no-inference preparation passed and reported the refresh from 1.5.11. This used the documented `antigravity_skip_permissions = true` configuration, leaving the supervisor hook as the tool gate. Readiness still blocked hosted work because no Google API key was found. No hosted run or quality score was obtained; strict mode and in-flight installation were not tested.

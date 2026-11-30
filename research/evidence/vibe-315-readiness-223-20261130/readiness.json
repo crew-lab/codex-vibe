@@ -1,0 +1,220 @@
+[
+  {
+    "label": "pinned-no-receipt",
+    "stage": "initial",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "missing",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "failed",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "failed",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "failed",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "failed",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": true,
+    "preparation": "passed",
+    "blockers": []
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "initial",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "missing",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "failed",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "failed",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "failed",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "failed",
+    "blockers": [
+      {
+        "code": "VSUP_PREPARING",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": true,
+    "preparation": "passed",
+    "blockers": []
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "manifest-missing-receipt-present",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "missing",
+    "blockers": [
+      {
+        "code": "VSUP_VIBE_VERSION_UNSUPPORTED",
+        "reason": null
+      },
+      {
+        "code": "VSUP_INVALID_STATE",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "manifest-still-missing",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": false,
+    "preparation": "missing",
+    "blockers": [
+      {
+        "code": "VSUP_VIBE_VERSION_UNSUPPORTED",
+        "reason": null
+      },
+      {
+        "code": "VSUP_INVALID_STATE",
+        "reason": null
+      }
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "manifest-repinned",
+    "version": "2.2.3",
+    "candidate": "dc2f99f01d55b45991db0d51fe9cfcb4f4155ea9f1a159cde663a722372d4919",
+    "worker": "3.1.5",
+    "eligible": true,
+    "preparation": "passed",
+    "blockers": []
+  }
+]

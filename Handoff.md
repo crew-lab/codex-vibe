@@ -1,4 +1,4 @@
-# Current state — 2026-11-27
+# Current state — 2026-11-30
 
 **The goal:** Codex hands a task to a worker (Vibe 3.1.2 or later; agy 1.5.8 or later, experimental), the worker reviews or implements it, and it works well every time: stable, fault tolerant, resilient, flexible and efficient. This page holds only what works, what does not, and what is next; the reasons and the order of work are in the [development strategy](planning/development-strategy.md).
 
@@ -7,7 +7,7 @@
 - **Released:** v2.2.1 (2026-11-15) ([changelog](CHANGELOG.md)). `agy` remains opt-in and experimental.
 - **2.2.2: the release commit is made and not yet tagged.** It is `3c95a61`, `docs(release): prepare 2.2.2 changelog and handoff`, and CI passed on it on Node 20 and 24. The worker builds and tests the archive from that commit (step 1 under Next), and the tag goes on that commit. The head of `main` is already 2.2.3 work, so 2.2.2 is never built from it.
 - **2.2.3: three of its five steps are written** and on `main` (owner, 2026-11-27). They are tested with the fake worker only, and CI passes on Node 20 and 24.
-- **The last worker trial** was on 2026-11-21: the 2.2.2 build on Vibe 3.1.3, preparation passed and the pack passed 4 of 4. Nothing since has run on a worker, and no trial has gone through Codex itself.
+- **The latest hosted trials** passed on Vibe 3.1.5 with a patched 2.2.2 archive, including review and edit through native Codex CLI. The patched 2.2.3 source build passed live no-inference readiness checks. See Evidence.
 
 ## What works
 
@@ -44,8 +44,8 @@ Written and tested with the fake worker only, in 2.2.3 on `main`:
 
 - **The hard edit passes 3 of 5 on its patch and 2 of 5 end to end.** Both rejected patches chose a spelling the brief had not given. The new brief has not run on Vibe.
 - **A correction does not converge.** One from the original base and one that continued from the rejected patch were both rejected; the second used all 25 turns and 670,000 tokens in 61 seconds.
-- **A stalled stream can still cost a run.** Vibe retries once after 120 silent seconds. On 2026-11-19 a stall after the writes lost a patch that passed 20 of 20 independent tests; the fix is in 2.2.2 and no stall has shown it. A stall in mid-work still fails the run.
-- **No delegation has gone through Codex itself,** so the skill, the agent file, the approval prompts and the tool timeout in force are untested by the client they are written for.
+- **A stalled stream can still cost a run.** Vibe retries once after 120 silent seconds. On 2026-11-19 a stall after the writes lost a patch that passed 20 of 20 independent tests; the November 29 shipping trial verified that the supervisor preserves audited writes after a late provider failure. A stall in mid-work still fails the run.
+- **Interactive desktop approval prompts remain unverified.** Native Codex CLI delegation passed with automatic approval review and a configured 600-second tool timeout.
 - **Whether the account may use a model is known only at the first model call.** The run then fails within seconds with the true reason.
 - **The worker does not always stop when told.** It still tries the shell after the work is done, which costs a turn.
 - **Reviews with thinking off passed 8 of 10,** so `high` stays the default; the same review takes 18 to 62 seconds.
@@ -57,6 +57,15 @@ Written and tested with the fake worker only, in 2.2.3 on `main`:
 - **Copy-rules stays open in its own project:** carry forward the undefined digest reference, the missing snapshot parent and the stdout/stderr assertion, reproduce the documented command and run the focused tests before acceptance.
 
 ## Evidence
+
+**Worker updates (2026-11-23).** Vibe 3.1.4 re-pinned automatically but failed preparation: read-back reported runtime issues and missing tool denylists, so dispatch was blocked. Antigravity 1.5.15 automatically re-prepared successfully with skip-permissions; hosted readiness remains blocked by the missing Google key. Neither update has a hosted quality result. [Evidence](research/evidence/worker-updates-20261123/README.md)
+
+**Vibe 3.1.5 (2026-11-29).** The unmodified 2.2.2 source build failed preparation on runtime issues and missing tool denylists and model-catalog settings. The compatibility fix writes denylists to the run’s private Vibe configuration and uses the renamed model-catalog setting on 3.1.5. The patched 2.2.2 archive passed installed preparation and all four hosted pack tasks. The shipping provider stalled after the writes, and the supervisor preserved the audited patch, which passed its contract and 14 tests. December billing allocation remains unverified. [Trial records and archive checksums](research/evidence/vibe-315-patched-222-20261129/README.md)
+
+**Native Codex CLI (2026-11-29).** Both instruction revisions passed a review and an edit through native MCP on the patched 2.2.2 archive. Both revisions also passed through their named reviewer agents in stored CLI sessions. Interactive desktop prompts remain unverified. [Native trial evidence](research/evidence/vibe-315-native-codex-20261129/README.md)
+
+**2.2.3 readiness (2026-11-30).** On source commit `1c33a50` plus the local Vibe compatibility patch, Vibe 3.1.5 auto-prepared from a valid pin without a receipt and from fresh state. Removing the pin while preserving the receipt blocked readiness until explicit re-pinning. Live Keychain discovery passed. Removal and restoration passed with a simulated Keychain only. [Readiness trial](research/evidence/vibe-315-readiness-223-20261130/README.md)
+
 
 - 2026-11-21: [the 2.2.2 build on Vibe 3.1.3](research/evidence/vibe-313-main-70b2c16-20261121/README.md), [agy 1.5.11 preparation](research/evidence/agy-1511-preparation-20261121/README.md).
 - 2026-11-20: [the stock-export brief with stand-in workers](research/evidence/stock-export-brief-standin-20261120/README.md).
@@ -75,8 +84,8 @@ The 2.2.1 release candidate was built and verified on the worker machine on 2026
 Record every run with `quality-pack.mjs record` when it happens and commit the records under `research/evidence/`; a saved run is not there later. A new build needs its `prepare check --kit` once, until 2.2.3 prepares it by itself.
 
 1. **The release archive.** Check out the release commit `3c95a61` (the head of `main` is 2.2.3), build 2.2.2 there with `package:rc`, install it, run `prepare check --kit` and the four pack tasks once each, and report the candidate hash and the checksums. The release commit changed only the changelog and this page, so the candidate hash should again be `35f2389097d816c633d9868973cf4b6706c1e121fe8aab74749b30802d7b2498`, as on 2026-11-21; if it differs, report that before anything else. Do this before the tag (owner, 2026-11-23): that archive is the one that is published, so keep `release/` as built.
-2. **One delegation through Codex itself,** a review and an edit, before anything else: once with the skill and the agent file from `719e21c` and once with the released ones. Note whether the skill loads, the approval prompts and the tool timeout in force; `doctor` should report the registration items. This is the test for the skill changes and for the read-only mark on `vibe_status`.
-3. **The hard edit with the new brief, five times.** Record the hidden-test result of each and give every rejection its cause. The earlier brief passed 3 of 5 on its patch and 2 of 5 end to end. Change nothing else in this set.
+2. **Interactive desktop approvals.** The CLI comparison passed with both instruction revisions, and `doctor` verified the registration and tool timeout. The desktop trial still needs to observe the approval prompts.
+3. **Check December billing, then run the hard edit with the new brief five times.** Once the December 1 cycle starts, compare the API and dedicated Vibe balances before and after one `review-stock` run. Record the hidden-test result of each and give every rejection its cause. The earlier brief passed 3 of 5 on its patch and 2 of 5 end to end. Change nothing else in this set.
 4. **Thinking for edits, its own five runs.** Set `vibe_edit_thinking = "high"`, restart, let readiness re-prepare, and run the hard edit five times. Compare the causes, the pass rate, tokens and seconds with step 3. Remove the setting afterwards.
 5. **Whenever they happen:**
    - a stall after an edit's writes: the run must end `completed` with `stop_reason: provider_error`, a warning naming the provider code, and a verification that ran. Report the code and how long each stall lasted. The saved run of the 2026-11-19 sample is gone, so this is the first chance to see the code;
@@ -84,7 +93,7 @@ Record every run with `quality-pack.mjs record` when it happens and commit the r
    - the refresh warning after a Vibe update, which should name any setting the new version added or removed;
    - a readiness call while a Vibe update is still installing (`install_unsettled`);
    - a thinking-`high` review cut at the 120-second idle wait.
-6. **On a 2.2.3 build, each repair once:** an install with no `prepare check` goes `VSUP_PREPARING` and then eligible; so does a fresh data directory with no manifest, receipt or pin history; a manifest deleted while its receipt remains stays blocked until `pin-manifest`; the Keychain key renamed and then restored goes blocked and then eligible with no restart (note any macOS dialog); then the pack.
+6. **On a 2.2.3 build, finish the readiness trial and run the pack.** The source trial above covered pinning and preparation. The full plan: an install with no `prepare check` goes `VSUP_PREPARING` and then eligible; so does a fresh data directory with no manifest, receipt or pin history; a manifest deleted while its receipt remains stays blocked until `pin-manifest`; the Keychain key renamed and then restored goes blocked and then eligible with no restart (note any macOS dialog); then the pack.
 7. **agy, once a Google key is on the machine:** preparation, the pack on 1.5.11, an agy update to show the refresh, and one invalid-key run kept as the sample for classifying its failures.
 
 Copy-rules stays open in the owning project: carry forward the undefined digest reference, the missing snapshot parent and the stdout/stderr assertion, reproduce the documented command and run the focused tests before acceptance.
