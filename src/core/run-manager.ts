@@ -247,6 +247,7 @@ export class RunManager {
   private workerRefresh: ActiveRefresh | undefined;
   private lastRefresh: { outcome: RefreshOutcome; reported: boolean; at: number; action: RefreshAction } | undefined;
   private providerRefusal: ProviderRefusal | undefined;
+  private readonly retriedRequests = new Map<string, string>();
   private pinFailure: { identity: string; error: SupervisorError; at: number } | undefined;
   private unsettled: { reason: string; identity: string | null; files: Record<string, unknown>; since: number; checkedAt: number; seenAt: number } | undefined;
   private readonly now: () => number;
@@ -2331,8 +2332,8 @@ export class RunManager {
 
   private async retryAuthorization(runtime: Runtime): Promise<{ task_authorize?: Awaited<ReturnType<typeof taskAuthorizeCommand>>; retry_after_seconds?: number }> {
     const record = runtime.record;
-    const offered = this.neverSent(record) || (this.sentAndFailed(record) && record.error?.retryable === true);
-    const retryAfter = this.automaticRetryAfter(record);
+    const retryAfter = this.automaticRetry(record).after;
+    const offered = this.neverSent(record) || retryAfter !== undefined;
     const wait = retryAfter === undefined ? {} : { retry_after_seconds: retryAfter };
     if (!offered || !this.policy.configPath) return wait;
     const baseRef = record.mode === "edit" ? record.worktree?.baseRef ?? runtime.baseRef ?? "HEAD" : undefined;
@@ -2340,19 +2341,22 @@ export class RunManager {
     catch { return wait; }
   }
 
-  private automaticRetryAfter(record: RunRecord): number | undefined {
-    if (record.state !== "failed" || record.error?.retryable !== true) return undefined;
-    if (this.neverSent(record)) return retryWaitSeconds(record.error);
-    if (!this.sentAndFailed(record) || !writesRuledOut(record)) return undefined;
-    return retryWaitSeconds(record.error);
+  private automaticRetry(record: RunRecord): RetryDecision {
+    if (record.state !== "failed" || record.error?.retryable !== true) return {};
+    if (!this.neverSent(record) && (!this.sentAndFailed(record) || !noChangedFiles(record))) return {};
+    const request = record.dispatch?.request_sha256 ?? `${record.mode}\0${record.sourceWorkspace}\0${record.taskSha256}`;
+    const first = this.retriedRequests.get(request);
+    if (first !== undefined && first !== record.runId) return { alreadyRetried: true };
+    this.retriedRequests.set(request, record.runId);
+    return { after: retryWaitSeconds(record.error) };
   }
 
   private nextAction(record: RunRecord, state: RunState, afterSeq?: number): string {
-    if (this.neverSent(record) && record.state === state) return notSentNextAction(this.automaticRetryAfter(record));
+    if (this.neverSent(record) && record.state === state) return notSentNextAction(this.automaticRetry(record));
     switch (state) {
       case "awaiting_validation": return "This historical correction record cannot continue; inspect its preserved artifacts and close it.";
       case "completed": return record.result?.stopReason === STOP_REASON_PROVIDER_ERROR ? PROVIDER_ERROR_NEXT_ACTION : "Check stop_reason and warnings before trusting the result; call vibe_close when done.";
-      case "failed": return record.state === state && this.sentAndFailed(record) ? spentGrantNextAction(record, this.automaticRetryAfter(record)) : FAILED_NEXT_ACTION;
+      case "failed": return record.state === state && this.sentAndFailed(record) ? spentGrantNextAction(record, this.automaticRetry(record)) : FAILED_NEXT_ACTION;
       case "cancelled": return FAILED_NEXT_ACTION;
       case "closing":
       case "closed": return "The run is closed; start a new run for more work.";
@@ -2393,27 +2397,35 @@ function hasPatch(record: RunRecord): boolean {
   return record.result?.artifacts?.some((artifact) => artifact.name === "diff.patch") === true;
 }
 
-function writesRuledOut(record: RunRecord): boolean {
+function noChangedFiles(record: RunRecord): boolean {
   return record.mode !== "edit" || (hasPatch(record) && (record.result?.changedFiles?.length ?? 0) === 0);
 }
 
-function notSentNextAction(retryAfter: number | undefined): string {
-  const cause = retryAfter === undefined
-    ? "Read error and fix its cause, then authorize the same request again"
-    : `error.retryable is true, so wait ${retryAfter} seconds (retry_after_seconds), then authorize the same request once more`;
-  const once = retryAfter === undefined ? "" : ` once; ${ONCE_MORE_FAILS}`;
+interface RetryDecision { after?: number; alreadyRetried?: true }
+
+const ALREADY_RETRIED = "this request already failed once on this server and was allowed its one retry, so report this failure and do not start it again by yourself";
+
+function notSentNextAction(retry: RetryDecision): string {
+  const cause = retry.after !== undefined
+    ? `error.retryable is true, so wait ${retry.after} seconds (retry_after_seconds), then authorize the same request once more`
+    : retry.alreadyRetried
+      ? `error.retryable is true, but ${ALREADY_RETRIED}; after the owner agrees, authorize the same request again`
+      : "Read error and fix its cause, then authorize the same request again";
+  const once = retry.after === undefined ? "" : ` once; ${ONCE_MORE_FAILS}`;
   return `The task was never sent to the worker, so nothing ran. ${cause} (task_authorize, when present, is the command for this run's workspace, operation and base) and start it with the new authorization_id and attempt_id${once}; this run's grant stays spent. Call vibe_close on this run when done.`;
 }
 
-function spentGrantNextAction(record: RunRecord, retryAfter: number | undefined): string {
+function spentGrantNextAction(record: RunRecord, retry: RetryDecision): string {
   const changed = record.mode === "edit" && (record.result?.changedFiles?.length ?? 0) > 0 && hasPatch(record);
-  const advice = retryAfter !== undefined
-    ? ` error.retryable is true and the run kept no writes, so wait ${retryAfter} seconds (retry_after_seconds), then authorize the same request once more (task_authorize, when present, is the command) and start it once; ${ONCE_MORE_FAILS}.`
-    : changed
-      ? " The worker's changed files are preserved in diff.patch: inspect and report them, and do not start this task again by yourself."
-      : record.error?.retryable === true
-        ? " error.retryable is true, but the worker's writes could not be ruled out (no diff.patch was exported), so report this run and do not start it again by yourself."
-        : " error.retryable is false, so change what error.remediation names before authorizing again.";
+  const advice = retry.after !== undefined
+    ? ` error.retryable is true and ${record.mode === "edit" ? "the exported patch lists no changed files" : "a review writes nothing"}, so wait ${retry.after} seconds (retry_after_seconds), then authorize the same request once more (task_authorize, when present, is the command) and start it once; ${ONCE_MORE_FAILS}.`
+    : retry.alreadyRetried
+      ? ` error.retryable is true, but ${ALREADY_RETRIED}.`
+      : changed
+        ? " The worker's changed files are preserved in diff.patch: inspect and report them, and do not start this task again by yourself."
+        : record.error?.retryable === true
+          ? " error.retryable is true, but the worker's writes could not be ruled out (no diff.patch was exported), so report this run and do not start it again by yourself."
+          : " error.retryable is false, so change what error.remediation names before authorizing again.";
   return `Read error and warnings. The task reached the worker, so this run's grant is spent: another attempt is a new task authorize and a full rerun from the base, never a continuation.${advice} Call vibe_close on this run when done.`;
 }
 

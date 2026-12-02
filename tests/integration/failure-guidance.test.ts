@@ -145,7 +145,7 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     const status = await failReview(context, supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", { error_code: "incomplete_stream" }, true));
     expect(status.retry_after_seconds).toBe(60);
     expect(status.task_authorize?.argv.at(-1)).toBe(context.configPath);
-    expect(status.next_action).toMatch(/kept no writes, so wait 60 seconds \(retry_after_seconds\).*once more.*start it once; if that attempt fails as well, report it/);
+    expect(status.next_action).toMatch(/a review writes nothing, so wait 60 seconds \(retry_after_seconds\).*once more.*start it once; if that attempt fails as well, report it/);
     const compact = await context.manager.result({ run_id: String(status.run_id) }) as Status;
     expect(compact.retry_after_seconds).toBe(60);
     const full = await context.manager.result({ run_id: String(status.run_id), detail: "full" }) as Status;
@@ -157,6 +157,27 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     const status = await failReview(context, supervisorError("VSUP_RATE_LIMITED", "Rate limited.", { error_code: "rate_limit", http_status: 429 }, true));
     expect(status.retry_after_seconds).toBe(300);
     expect(status.next_action).toContain("wait 300 seconds");
+  });
+
+  it("waits as long when the provider was retrying a rate limit at a stall", async () => {
+    const context = await box();
+    const status = await failReview(context, supervisorError("VSUP_NO_PROGRESS", "No progress.", { reason: "provider_retrying", retry_category: "rate_limited" }, true));
+    expect(status.retry_after_seconds).toBe(300);
+  });
+
+  it("is given once per request: the retried start that fails again is reported, with no wait and no authorize command", async () => {
+    const context = await box();
+    const broken = () => supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", { error_code: "incomplete_stream" }, true);
+    const first = await failReview(context, broken());
+    expect(first.retry_after_seconds).toBe(60);
+    expect((await context.manager.status({ run_id: String(first.run_id) }) as Status).retry_after_seconds).toBe(60);
+    await context.manager.close({ run_id: String(first.run_id) });
+    const second = await failReview(context, broken());
+    expect(second.retry_after_seconds).toBeUndefined();
+    expect(second.task_authorize).toBeUndefined();
+    expect(second.next_action).toMatch(/already failed once on this server and was allowed its one retry, so report this failure/);
+    const result = await context.manager.result({ run_id: String(second.run_id) }) as Status;
+    expect(result.retry_after_seconds).toBeUndefined();
   });
 
   it("takes the wait the error already carries", async () => {
@@ -172,7 +193,7 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     await callbacks.onState("failed", { error: supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", undefined, true) });
     const status = await context.settled(started.run_id);
     expect(status.retry_after_seconds).toBe(60);
-    expect(status.next_action).toMatch(/kept no writes, so wait 60 seconds/);
+    expect(status.next_action).toMatch(/the exported patch lists no changed files, so wait 60 seconds/);
   });
 
   it("is withheld from a retryable edit failure with changed files, whose next_action says to report it", async () => {
@@ -183,6 +204,7 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     await callbacks.onState("failed", { error: supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", undefined, true) });
     const status = await context.settled(started.run_id);
     expect(status.retry_after_seconds).toBeUndefined();
+    expect(status.task_authorize).toBeUndefined();
     expect(status.next_action).toMatch(/inspect and report them, and do not start this task again by yourself/);
     expect(status.next_action).not.toContain("retry_after_seconds");
   });
