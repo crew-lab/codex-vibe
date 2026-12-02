@@ -6,7 +6,7 @@
 
 - **Released:** v2.2.1 (2026-11-15) ([changelog](CHANGELOG.md)). `agy` remains opt-in and experimental.
 - **2.2.2 is the branch `release/2.2.2`, not yet tagged:** the release commit `3c95a61` plus the Vibe 3.1.5 fix (owner, 2026-12-02). Without the fix it fails preparation on every Vibe after 3.1.3, as the released 2.2.1 does. Its code is what the worker tested on 2026-11-29, and `verify:release` passed on the branch. The worker rebuilds and checks the archive from that branch (step 1 under Next), and the tag goes on its head. `main` is 2.2.3 work, so 2.2.2 is never built from it.
-- **2.2.3: all seven steps are written** and on `main`. Vibe 3.1.5 is its minimum. Three steps have been seen on a worker in a source build (2026-11-30); the rest are tested with the fake worker only.
+- **2.2.3: all seven steps are written** and on `main`. Vibe 3.1.5 is its minimum. A source build has shown on a worker that readiness prepares itself and finds the Keychain key (2026-11-30); everything else in it is tested with the fake worker only, and no hosted run has used it.
 - **The latest hosted trials** passed on Vibe 3.1.5 with a patched 2.2.2 archive, including a review and an edit through the Codex command line. See Evidence.
 
 ## What works
