@@ -35,7 +35,7 @@ class ScriptedBackend implements SupervisorBackend {
   async close() {}
 }
 
-type Status = Record<string, unknown> & { state: string; next_action: string; error?: SupervisorError; task_authorize?: { argv: string[] } };
+type Status = Record<string, unknown> & { state: string; next_action: string; error?: SupervisorError; task_authorize?: { argv: string[] }; retry_after_seconds?: number };
 type Readiness = Record<string, unknown> & { eligible: boolean; blockers: unknown[]; warnings?: string[] };
 
 async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, timeoutMs = 10_000): Promise<T> {
@@ -108,7 +108,8 @@ describe("a failed run whose task reached the worker", () => {
     await callbacks.onState("failed", { error: supervisorError("VSUP_BACKEND_ERROR", "Stream broke.") });
     const status = await context.settled(started.run_id);
     expect(status.state).toBe("failed");
-    expect(status.next_action).toMatch(/grant is spent.*changed files are preserved in diff\.patch; inspect them before a new start/);
+    expect(status.next_action).toMatch(/grant is spent.*changed files are preserved in diff\.patch: inspect and report them, and do not start this task again by yourself/);
+    expect(status.retry_after_seconds).toBeUndefined();
   });
 
   it("keeps a remedy of its own on a failure thrown by the backend at launch", async () => {
@@ -134,6 +135,97 @@ describe("a failed run whose task reached the worker", () => {
     const status = await restarted.status({ run_id: started.run_id }) as Status;
     expect(status).toMatchObject({ state: "failed", error: { code: "VSUP_BACKEND_CRASHED" } });
     expect(status.next_action).not.toMatch(/reached the worker|grant is spent/);
+    expect(status.retry_after_seconds).toBeUndefined();
+  });
+});
+
+describe("one automatic retry signalled by retry_after_seconds", () => {
+  it("is given for a retryable review failure, with the wait and once in next_action, on status and result", async () => {
+    const context = await box();
+    const status = await failReview(context, supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", { error_code: "incomplete_stream" }, true));
+    expect(status.retry_after_seconds).toBe(60);
+    expect(status.task_authorize?.argv.at(-1)).toBe(context.configPath);
+    expect(status.next_action).toMatch(/kept no writes, so wait 60 seconds \(retry_after_seconds\).*once more.*start it once; if that attempt fails as well, report it/);
+    const compact = await context.manager.result({ run_id: String(status.run_id) }) as Status;
+    expect(compact.retry_after_seconds).toBe(60);
+    const full = await context.manager.result({ run_id: String(status.run_id), detail: "full" }) as Status;
+    expect(full.retry_after_seconds).toBe(60);
+  });
+
+  it("waits longer after a rate limit", async () => {
+    const context = await box();
+    const status = await failReview(context, supervisorError("VSUP_RATE_LIMITED", "Rate limited.", { error_code: "rate_limit", http_status: 429 }, true));
+    expect(status.retry_after_seconds).toBe(300);
+    expect(status.next_action).toContain("wait 300 seconds");
+  });
+
+  it("takes the wait the error already carries", async () => {
+    const context = await box();
+    const status = await failReview(context, supervisorError("VSUP_BACKEND_ERROR", "Settling.", { retry_after_seconds: 12.5 }, true));
+    expect(status.retry_after_seconds).toBe(13);
+  });
+
+  it("is given for a retryable edit failure that kept no writes", async () => {
+    const context = await box();
+    const started = await authorizedEditStart(context.manager, { task: "Change a.txt.", cwd: context.workspace });
+    const { callbacks } = await context.callbacksOf(started.run_id);
+    await callbacks.onState("failed", { error: supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", undefined, true) });
+    const status = await context.settled(started.run_id);
+    expect(status.retry_after_seconds).toBe(60);
+    expect(status.next_action).toMatch(/kept no writes, so wait 60 seconds/);
+  });
+
+  it("is withheld from a retryable edit failure with changed files, whose next_action says to report it", async () => {
+    const context = await box();
+    const started = await authorizedEditStart(context.manager, { task: "Change a.txt.", cwd: context.workspace });
+    const { input, callbacks } = await context.callbacksOf(started.run_id);
+    await writeFile(path.join(input.workerWorkspace, "a.txt"), "two\n");
+    await callbacks.onState("failed", { error: supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", undefined, true) });
+    const status = await context.settled(started.run_id);
+    expect(status.retry_after_seconds).toBeUndefined();
+    expect(status.next_action).toMatch(/inspect and report them, and do not start this task again by yourself/);
+    expect(status.next_action).not.toContain("retry_after_seconds");
+  });
+
+  it("is withheld from a non-retryable failure", async () => {
+    const context = await box();
+    const status = await failReview(context, supervisorError("VSUP_BACKEND_ERROR", "No credit.", { reason: "provider_usage_limit" }, false, REASON_REMEDIATION.provider_usage_limit));
+    expect(status.retry_after_seconds).toBeUndefined();
+    const result = await context.manager.result({ run_id: String(status.run_id) }) as Status;
+    expect(result.retry_after_seconds).toBeUndefined();
+  });
+
+  it("is withheld from a completed run", async () => {
+    const context = await box();
+    const started = await authorizedReviewStart(context.manager, { task: "Review a.txt.", cwd: context.workspace });
+    const { callbacks } = await context.callbacksOf(started.run_id);
+    await callbacks.onState("completed", { result: { stopReason: "end_turn", summary: "Fine." } });
+    const status = await context.settled(started.run_id);
+    expect(status.state).toBe("completed");
+    expect(status.retry_after_seconds).toBeUndefined();
+    expect((await context.manager.result({ run_id: started.run_id }) as Status).retry_after_seconds).toBeUndefined();
+  });
+
+  it("is given for a never-sent launch with a retryable error, also on a start that waited", async () => {
+    const context = await box();
+    context.backend.startError = supervisorError("VSUP_BACKEND_ERROR", "Vibe did not answer initialize.", { method: "initialize" }, true);
+    const started = await authorizedReviewStart(context.manager, { task: "Review a.txt.", cwd: context.workspace, wait_seconds: 5 }) as Status & { run_id: string };
+    expect(started.state).toBe("failed");
+    expect(started.retry_after_seconds).toBe(60);
+    expect(started.task_authorize?.argv.at(-1)).toBe(context.configPath);
+    const status = await context.settled(started.run_id);
+    expect(status.retry_after_seconds).toBe(60);
+    expect(status.next_action).toMatch(/never sent to the worker.*wait 60 seconds \(retry_after_seconds\).*once more.*start it with the new authorization_id and attempt_id once/);
+  });
+
+  it("is withheld from a never-sent launch with a non-retryable error, which still offers the authorize command", async () => {
+    const context = await box();
+    context.backend.startError = supervisorError("VSUP_BACKEND_ERROR", "Vibe did not select the configured model.", { reason: "model_not_selected" }, false, REASON_REMEDIATION.model_not_selected);
+    const started = await authorizedReviewStart(context.manager, { task: "Review a.txt.", cwd: context.workspace });
+    const status = await context.settled(started.run_id);
+    expect(status.retry_after_seconds).toBeUndefined();
+    expect(status.task_authorize?.argv.at(-1)).toBe(context.configPath);
+    expect(status.next_action).toMatch(/fix its cause, then authorize the same request again/);
   });
 });
 
@@ -195,6 +287,8 @@ describe("an edit whose turn the provider failed after audited writes", () => {
     expect(result.stop_reason).toBe("provider_error");
     expect(result.verification).toMatchObject({ status: expected });
     expect(result.warnings).toEqual(expect.arrayContaining([expect.stringContaining("error code backend_error"), expect.stringContaining("(server_error)")]));
+    expect(status.retry_after_seconds).toBeUndefined();
+    expect(result.retry_after_seconds).toBeUndefined();
   });
 
   it("adds no retry warning when no retry notice was seen", async () => {

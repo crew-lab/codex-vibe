@@ -2327,21 +2327,30 @@ export class RunManager {
     return [`provider_refused: the model provider refused model ${refusal.model} at ${refusal.at} for a reason other than the API key${reason}, and no later run on it has had a model answer. A new run on this model is likely refused the same way unless the account's plan has changed; set vibe_model to a model the account can use, or start only if the plan has changed.`];
   }
 
-  private async retryAuthorization(runtime: Runtime): Promise<{ task_authorize?: Awaited<ReturnType<typeof taskAuthorizeCommand>> }> {
+  private async retryAuthorization(runtime: Runtime): Promise<{ task_authorize?: Awaited<ReturnType<typeof taskAuthorizeCommand>>; retry_after_seconds?: number }> {
     const record = runtime.record;
     const offered = this.neverSent(record) || (this.sentAndFailed(record) && record.error?.retryable === true);
-    if (!offered || !this.policy.configPath) return {};
+    const retryAfter = this.automaticRetryAfter(record);
+    const wait = retryAfter === undefined ? {} : { retry_after_seconds: retryAfter };
+    if (!offered || !this.policy.configPath) return wait;
     const baseRef = record.mode === "edit" ? record.worktree?.baseRef ?? runtime.baseRef ?? "HEAD" : undefined;
-    try { return { task_authorize: await taskAuthorizeCommand({ configPath: this.policy.configPath, operation: record.mode, workspace: record.sourceWorkspace, baseRef }) }; }
-    catch { return {}; }
+    try { return { task_authorize: await taskAuthorizeCommand({ configPath: this.policy.configPath, operation: record.mode, workspace: record.sourceWorkspace, baseRef }), ...wait }; }
+    catch { return wait; }
+  }
+
+  private automaticRetryAfter(record: RunRecord): number | undefined {
+    if (record.state !== "failed" || record.error?.retryable !== true) return undefined;
+    if (this.neverSent(record)) return retryWaitSeconds(record.error);
+    if (!this.sentAndFailed(record) || !writesRuledOut(record)) return undefined;
+    return retryWaitSeconds(record.error);
   }
 
   private nextAction(record: RunRecord, state: RunState, afterSeq?: number): string {
-    if (this.neverSent(record) && record.state === state) return NOT_SENT_NEXT_ACTION;
+    if (this.neverSent(record) && record.state === state) return notSentNextAction(this.automaticRetryAfter(record));
     switch (state) {
       case "awaiting_validation": return "This historical correction record cannot continue; inspect its preserved artifacts and close it.";
       case "completed": return record.result?.stopReason === STOP_REASON_PROVIDER_ERROR ? PROVIDER_ERROR_NEXT_ACTION : "Check stop_reason and warnings before trusting the result; call vibe_close when done.";
-      case "failed": return record.state === state && this.sentAndFailed(record) ? spentGrantNextAction(record) : FAILED_NEXT_ACTION;
+      case "failed": return record.state === state && this.sentAndFailed(record) ? spentGrantNextAction(record, this.automaticRetryAfter(record)) : FAILED_NEXT_ACTION;
       case "cancelled": return FAILED_NEXT_ACTION;
       case "closing":
       case "closed": return "The run is closed; start a new run for more work.";
@@ -2359,7 +2368,6 @@ export class RunManager {
   }
 }
 
-const NOT_SENT_NEXT_ACTION = "The task was never sent to the worker, so nothing ran. Read error and fix its cause, then authorize the same request again (task_authorize, when present, is the command for this run's workspace, operation and base) and start it with the new authorization_id and attempt_id; this run's grant stays spent. Call vibe_close on this run when done.";
 const NOT_STARTED_SUMMARY = "The worker never started, so the run never reached inference; read error for the launch failure.";
 
 const FAILED_NEXT_ACTION = "Read error and warnings; call vibe_close when done.";
@@ -2367,14 +2375,44 @@ const STOP_REASON_PROVIDER_ERROR = "provider_error";
 const PROVIDER_ERROR_NEXT_ACTION = "The model provider failed the turn after the worker's audited writes, so the patch may be unfinished. The acceptance contract and your checks judge it: read verification and warnings, run the focused checks, and if they fail, start a correction that continues from this patch rather than a rerun from the base. Call vibe_close when done.";
 const PROVIDER_RETRY_STOPS: ReadonlySet<string> = new Set(["VSUP_TIMEOUT", "VSUP_NO_PROGRESS"]);
 
-function spentGrantNextAction(record: RunRecord): string {
-  const retry = record.error?.retryable === true
-    ? " error.retryable is true, so the same request may pass unchanged later; task_authorize, when present, is the command to authorize it again."
-    : " error.retryable is false, so change what error.remediation names before authorizing again.";
-  const patch = record.mode === "edit" && (record.result?.changedFiles?.length ?? 0) > 0 && record.result?.artifacts?.some((artifact) => artifact.name === "diff.patch") === true
-    ? " The worker's changed files are preserved in diff.patch; inspect them before a new start."
-    : "";
-  return `Read error and warnings. The task reached the worker, so this run's grant is spent: another attempt is a new task authorize and a full rerun from the base, never a continuation.${retry}${patch} Call vibe_close on this run when done.`;
+const RATE_LIMIT_RETRY_SECONDS = 300;
+const TRANSIENT_RETRY_SECONDS = 60;
+const HTTP_TOO_MANY_REQUESTS = 429;
+const ONCE_MORE_FAILS = "if that attempt fails as well, report it rather than retrying again";
+
+function retryWaitSeconds(error: SupervisorError): number {
+  const given = error.details?.retry_after_seconds;
+  if (typeof given === "number" && Number.isFinite(given) && given > 0) return Math.ceil(given);
+  const rateLimited = error.code === "VSUP_RATE_LIMITED" || error.details?.retry_category === "rate_limited" || error.details?.http_status === HTTP_TOO_MANY_REQUESTS;
+  return rateLimited ? RATE_LIMIT_RETRY_SECONDS : TRANSIENT_RETRY_SECONDS;
+}
+
+function hasPatch(record: RunRecord): boolean {
+  return record.result?.artifacts?.some((artifact) => artifact.name === "diff.patch") === true;
+}
+
+function writesRuledOut(record: RunRecord): boolean {
+  return record.mode !== "edit" || (hasPatch(record) && (record.result?.changedFiles?.length ?? 0) === 0);
+}
+
+function notSentNextAction(retryAfter: number | undefined): string {
+  const cause = retryAfter === undefined
+    ? "Read error and fix its cause, then authorize the same request again"
+    : `error.retryable is true, so wait ${retryAfter} seconds (retry_after_seconds), then authorize the same request once more`;
+  const once = retryAfter === undefined ? "" : ` once; ${ONCE_MORE_FAILS}`;
+  return `The task was never sent to the worker, so nothing ran. ${cause} (task_authorize, when present, is the command for this run's workspace, operation and base) and start it with the new authorization_id and attempt_id${once}; this run's grant stays spent. Call vibe_close on this run when done.`;
+}
+
+function spentGrantNextAction(record: RunRecord, retryAfter: number | undefined): string {
+  const changed = record.mode === "edit" && (record.result?.changedFiles?.length ?? 0) > 0 && hasPatch(record);
+  const advice = retryAfter !== undefined
+    ? ` error.retryable is true and the run kept no writes, so wait ${retryAfter} seconds (retry_after_seconds), then authorize the same request once more (task_authorize, when present, is the command) and start it once; ${ONCE_MORE_FAILS}.`
+    : changed
+      ? " The worker's changed files are preserved in diff.patch: inspect and report them, and do not start this task again by yourself."
+      : record.error?.retryable === true
+        ? " error.retryable is true, but the worker's writes could not be ruled out (no diff.patch was exported), so report this run and do not start it again by yourself."
+        : " error.retryable is false, so change what error.remediation names before authorizing again.";
+  return `Read error and warnings. The task reached the worker, so this run's grant is spent: another attempt is a new task authorize and a full rerun from the base, never a continuation.${advice} Call vibe_close on this run when done.`;
 }
 
 function noteProviderRetry(runtime: Runtime, event: Parameters<BackendCallbacks["onEvent"]>[0]): void {
