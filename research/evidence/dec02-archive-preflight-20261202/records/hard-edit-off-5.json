@@ -1,0 +1,68 @@
+{
+  "task": "edit-stock-export",
+  "task_hash_matched": true,
+  "passed": false,
+  "checks": [
+    {
+      "id": "only-allowed-paths",
+      "passed": true,
+      "detail": "bin/orders.mjs, package.json, src/stock-export.mjs, tests/stock-export.test.mjs"
+    },
+    {
+      "id": "required-paths-changed",
+      "passed": true,
+      "detail": "all changed"
+    },
+    {
+      "id": "all-tests-pass",
+      "passed": false,
+      "detail": "14 passed, 2 failed: the worker tests run and pass on their own; tests/stock-export.test.mjs"
+    }
+  ],
+  "stop_reason": "provider_error",
+  "execution_state": "completed",
+  "answer_present": true,
+  "duration_seconds": 408.6,
+  "error": null,
+  "warnings": [
+    "The model provider failed the turn after the edit's writes (error code backend_error: The model stopped producing output for 120 seconds and the call was stopped); every effect was audited, but the result may be incomplete and is judged by the acceptance contract and checks.",
+    "Vibe retried the turn after a provider failure (timed_out) before the provider failed it.",
+    "Vibe stopped with stop reason provider_error instead of end_turn; the result may be incomplete.",
+    "Vibe 3.1.5 -> 3.2.0 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version."
+  ],
+  "verification_status": "passed",
+  "retries": {
+    "count": 1,
+    "last_category": "timed_out"
+  },
+  "usage": {
+    "prompt_tokens": 192645,
+    "completion_tokens": 5685,
+    "cached_tokens": 173184,
+    "model_calls": 17,
+    "tool_calls": {
+      "executed": 27,
+      "deniedByHandler": 0,
+      "deniedByPolicy": 0
+    },
+    "tool_calls_by_kind": {
+      "reads": 18,
+      "writes": 2,
+      "edits": 7,
+      "other": 0,
+      "denied": 0
+    }
+  },
+  "thinking": {
+    "requested": "off",
+    "status": "matched",
+    "observed": [
+      "off"
+    ]
+  },
+  "supervisor_version": "2.2.2",
+  "worker": {
+    "backend": "app-server",
+    "version": "3.2.0"
+  }
+}

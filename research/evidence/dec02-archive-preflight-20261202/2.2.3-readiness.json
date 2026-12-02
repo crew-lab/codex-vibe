@@ -1,0 +1,223 @@
+[
+  {
+    "label": "pinned-no-receipt",
+    "stage": "initial",
+    "eligible": false,
+    "preparation": "missing",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "eligible": false,
+    "preparation": "failed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "eligible": false,
+    "preparation": "failed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "eligible": false,
+    "preparation": "failed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "eligible": false,
+    "preparation": "failed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "pinned-no-receipt",
+    "stage": "settling",
+    "eligible": true,
+    "preparation": "passed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": []
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "initial",
+    "eligible": false,
+    "preparation": "missing",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "unknown",
+      "source": "keychain-not-checked"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "eligible": false,
+    "preparation": "failed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "eligible": false,
+    "preparation": "failed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "eligible": false,
+    "preparation": "failed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "eligible": false,
+    "preparation": "failed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": [
+      "VSUP_PREPARING"
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "settling",
+    "eligible": true,
+    "preparation": "passed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": []
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "manifest-missing",
+    "eligible": false,
+    "preparation": "missing",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "unknown",
+      "source": "keychain-not-checked"
+    },
+    "blockers": [
+      "VSUP_VIBE_VERSION_UNSUPPORTED",
+      "VSUP_INVALID_STATE"
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "manifest-still-missing",
+    "eligible": false,
+    "preparation": "missing",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "unknown",
+      "source": "keychain-not-checked"
+    },
+    "blockers": [
+      "VSUP_VIBE_VERSION_UNSUPPORTED",
+      "VSUP_INVALID_STATE"
+    ]
+  },
+  {
+    "label": "fresh-no-pin",
+    "stage": "repinned",
+    "eligible": true,
+    "preparation": "passed",
+    "worker": "3.1.5",
+    "candidate": "696cb0f6a68c19bfeed55d82a02fd69b85dfe73a42649199527da71bf372685a",
+    "credential": {
+      "status": "present",
+      "source": "keychain"
+    },
+    "blockers": []
+  }
+]

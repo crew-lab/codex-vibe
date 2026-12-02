@@ -1,0 +1,65 @@
+{
+  "task": "edit-reserve-all",
+  "task_hash_matched": true,
+  "passed": true,
+  "checks": [
+    {
+      "id": "only-allowed-paths",
+      "passed": true,
+      "detail": "src/errors.mjs, src/inventory.mjs, tests/reserve-all.test.mjs"
+    },
+    {
+      "id": "required-paths-changed",
+      "passed": true,
+      "detail": "all changed"
+    },
+    {
+      "id": "all-tests-pass",
+      "passed": true,
+      "detail": "17 passed, 0 failed"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "execution_state": "completed",
+  "answer_present": true,
+  "duration_seconds": 224.1,
+  "error": null,
+  "warnings": [
+    "Vibe 3.1.5 -> 3.2.0 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version. New Vibe settings the supervisor neither sets nor checks, so their defaults apply: client_cert, client_key, client_key_passphrase, experimental_enable_bash_descriptions, smart_approve_in_app_server."
+  ],
+  "verification_status": "passed",
+  "retries": {
+    "count": 1,
+    "last_category": "timed_out"
+  },
+  "usage": {
+    "prompt_tokens": 79489,
+    "completion_tokens": 2131,
+    "cached_tokens": 68864,
+    "model_calls": 9,
+    "tool_calls": {
+      "executed": 12,
+      "deniedByHandler": 0,
+      "deniedByPolicy": 0
+    },
+    "tool_calls_by_kind": {
+      "reads": 8,
+      "writes": 1,
+      "edits": 3,
+      "other": 0,
+      "denied": 0
+    }
+  },
+  "thinking": {
+    "requested": "off",
+    "status": "matched",
+    "observed": [
+      "off"
+    ]
+  },
+  "supervisor_version": "2.2.2",
+  "worker": {
+    "backend": "app-server",
+    "version": "3.2.0"
+  }
+}

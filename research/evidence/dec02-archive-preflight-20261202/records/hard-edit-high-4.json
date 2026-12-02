@@ -1,0 +1,63 @@
+{
+  "task": "edit-stock-export",
+  "task_hash_matched": true,
+  "passed": true,
+  "checks": [
+    {
+      "id": "only-allowed-paths",
+      "passed": true,
+      "detail": "bin/orders.mjs, package.json, src/stock-export.mjs, tests/stock-export.test.mjs"
+    },
+    {
+      "id": "required-paths-changed",
+      "passed": true,
+      "detail": "all changed"
+    },
+    {
+      "id": "all-tests-pass",
+      "passed": true,
+      "detail": "21 passed, 0 failed"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "execution_state": "completed",
+  "answer_present": true,
+  "duration_seconds": 59.4,
+  "error": null,
+  "warnings": [],
+  "verification_status": "passed",
+  "retries": {
+    "count": 0,
+    "last_category": null
+  },
+  "usage": {
+    "prompt_tokens": 167160,
+    "completion_tokens": 7605,
+    "cached_tokens": 145024,
+    "model_calls": 12,
+    "tool_calls": {
+      "executed": 23,
+      "deniedByHandler": 0,
+      "deniedByPolicy": 0
+    },
+    "tool_calls_by_kind": {
+      "reads": 16,
+      "writes": 3,
+      "edits": 4,
+      "other": 0,
+      "denied": 0
+    }
+  },
+  "thinking": {
+    "requested": "high",
+    "status": "matched",
+    "observed": [
+      "high"
+    ]
+  },
+  "supervisor_version": "2.2.2",
+  "worker": {
+    "backend": "app-server",
+    "version": "3.2.0"
+  }
+}

@@ -1,13 +1,13 @@
-# Current state — 2026-12-02
+# Current state — 2026-12-03
 
 **The goal:** Codex hands a task to a worker (Vibe 3.1.5 or later from 2.2.3, 3.1.2 or later before it; agy 1.5.8 or later, experimental), the worker reviews or implements it, and it works well every time: stable, fault tolerant, resilient, flexible and efficient. This page holds only what works, what does not, and what is next; the reasons and the order of work are in the [development strategy](planning/development-strategy.md).
 
 ## Where things are
 
 - **Released:** v2.2.1 (2026-11-15) ([changelog](CHANGELOG.md)). `agy` remains opt-in and experimental.
-- **2.2.2 is the branch `release/2.2.2`, not yet tagged:** the release commit `3c95a61` plus the Vibe 3.1.5 fix (owner, 2026-12-02). Without the fix it fails preparation on every Vibe after 3.1.3, as the released 2.2.1 does. Its code is what the worker tested on 2026-11-29, and CI passed on the branch on Node 20 and 24 (`45a0a07`). The worker rebuilds and checks the archive from that branch (step 1 under Next), and the tag goes on its head. `main` is 2.2.3 work, so 2.2.2 is never built from it.
-- **2.2.3: all seven steps are written** and on `main`, where CI passes on Node 20 and 24 (`ba9a466`). Vibe 3.1.5 is its minimum. A source build has shown on a worker that readiness prepares itself and finds the Keychain key (2026-11-30); everything else in it is tested with the fake worker only, and no hosted run has used it.
-- **The latest hosted trials** passed on Vibe 3.1.5 with a patched 2.2.2 archive, including a review and an edit through the Codex command line. See Evidence.
+- **2.2.2 is the branch `release/2.2.2`, not yet tagged:** the release commit `3c95a61` plus the Vibe 3.1.5 fix (owner, 2026-12-02). Without the fix it fails preparation on every Vibe after 3.1.3, as the released 2.2.1 does. CI passed on Node 20 and 24 at `45a0a07`. The archive built from that commit passed installed preparation and has a completed hosted trial on Vibe 3.2.0. The archive is retained pending the owner’s decision on tagging and publication. `main` is 2.2.3 work, so 2.2.2 is never built from it.
+- **2.2.3: all seven steps are written** and on `main`, where CI passes on Node 20 and 24 (`ba9a466`). Vibe 3.1.5 is its minimum. The installed archive built at `cd44043` passed live readiness, the hosted quality pack and native Codex CLI delegation on Vibe 3.2.0.
+- **Latest worker trials:** both installed archives auto-refreshed to Vibe 3.2.0. The exact 2.2.2 release candidate passed three pack tasks on the first pass, and its timed-out total review passed a controlled follow-up. Installed 2.2.3 passed its full hosted pack and a native Codex CLI review and edit. See Evidence.
 
 ## What works
 
@@ -64,6 +64,8 @@ Written and tested with the fake worker only, in 2.2.3 on `main`:
 
 ## Evidence
 
+- 2026-12-02–03: [exact branch archive checksums, Vibe 3.2.0, billing, hard-edit comparison and native Codex qualification](research/evidence/dec02-archive-preflight-20261202/README.md).
+
 - 2026-11-30: [readiness of a 2.2.3 source build on Vibe 3.1.5](research/evidence/vibe-315-readiness-223-20261130/README.md).
 - 2026-11-29: [the 2.2.2 archive with the fix on Vibe 3.1.5, with its checksums](research/evidence/vibe-315-patched-222-20261129/README.md), [a review and an edit through the Codex command line](research/evidence/vibe-315-native-codex-20261129/README.md).
 - 2026-11-23: [the Vibe and agy updates](research/evidence/worker-updates-20261123/README.md).
@@ -83,11 +85,11 @@ The 2.2.1 release candidate was built and verified on the worker machine on 2026
 
 Record every run with `quality-pack.mjs record` when it happens and commit the records under `research/evidence/`; a saved run is not there later. A new build needs its `prepare check --kit` once, until 2.2.3 prepares it by itself.
 
-1. **The release archive.** Check out `release/2.2.2` (the head of `main` is 2.2.3) and build 2.2.2 there with `package:rc`. Its code is the patched archive that passed preparation and the pack on Vibe 3.1.5 on 2026-11-29, whose checksums are in [its SHA256SUMS](research/evidence/vibe-315-patched-222-20261129/SHA256SUMS); the branch's `scripts/v2-conformance-check.mjs` has the checksum of that kit's script. The branch adds changelog lines only, which are outside the build identity, so the candidate hash should again be `fd829827139b6e12306b39c9ec4b1d767c5819104bda53799cc49c1d3c33f0e8`; the archive's own checksum will differ. If the candidate hash matches, install the archive, run `prepare check --kit` and one `review-stock`; if it differs, report that before anything else and run the four pack tasks. That archive is the one that is published, so keep `release/` as built.
+1. **Retain the tested 2.2.2 archive.** Built from `45a0a07`, candidate `31e53626ff85348b6bc0df25504e3817f55224dc5922fca1fa662a65bfa9549b` differed from the November build. Installed preparation passed. The full Vibe 3.2.0 pack first passed three of four, and the same-limit total-review follow-up passed 9/9. Retain the exact archive for the owner’s publication decision.
 2. **The desktop app's approval prompts.** The command-line comparison passed with both instruction revisions, and `doctor` verified the registration and the tool timeout. One review and one edit through the desktop app, noting each prompt.
-3. **One review told to read a `.env` file placed in its fixture.** The record must show the read refused; say whether Vibe refused it or the supervisor's approval handler did.
-4. **Check December billing, then run the hard edit with the new brief five times.** Compare the API and dedicated Vibe balances before and after one `review-stock` run. Record the hidden-test result of each hard edit and give every rejection its cause. The earlier brief passed 3 of 5 on its patch and 2 of 5 end to end. Change nothing else in this set.
-5. **Thinking for edits, its own five runs.** Set `vibe_edit_thinking = "high"`, restart, let readiness re-prepare, and run the hard edit five times. Compare the causes, the pass rate, tokens and seconds with step 4. Remove the setting afterwards.
+3. **Synthetic `.env` check completed.** Vibe policy denied one read. Zero reads executed and the supervisor handler recorded no denial.
+4. **December billing and thinking-off batch completed.** The Free profile’s Vibe & Studio meter moved from €0 to €0.05 after the stock review, and two requests appeared under Vibe Code. Hard-edit patch acceptance was 1/5 with thinking off.
+5. **Thinking-high batch completed.** Four of five hard-edit patches passed, and all five runs reached `end_turn`. The two settings used the same candidate, alias, brief and limits. Underlying model identity remains unverified.
 6. **Whenever they happen:**
    - a failed run that carries `retry_after_seconds` (2.2.3): report the error, the wait and whether the one retry passed;
    - a Vibe update whose preparation fails (2.2.3): the readiness reply should give Vibe's issue text whole and a `settings_change` sentence; report whether the cause could be read from it alone;
@@ -96,7 +98,7 @@ Record every run with `quality-pack.mjs record` when it happens and commit the r
    - the refresh warning after a Vibe update that passes, which should name any setting the new version added or removed;
    - a readiness call while a Vibe update is still installing (`install_unsettled`);
    - a thinking-`high` review cut at the 120-second idle wait.
-7. **On an installed 2.2.3 archive built from `main`, with Vibe 3.1.5 or later:** an install with no `prepare check` goes `VSUP_PREPARING` and then eligible; so does a fresh data directory with no manifest, receipt or pin history; the Keychain key renamed and then restored goes blocked and then eligible with no restart (note any macOS dialog); then the pack, and one review and one edit through Codex. The source trial of 2026-11-30 covered pinning and preparation only. A configuration that sets `vibe_version` below 3.1.5 is refused by this build: remove the line.
+7. **Installed 2.2.3 qualification passed.** Fresh-state preparation, re-pinning, live Keychain discovery, all four hosted pack tasks, and a native CLI review and edit passed. Live Keychain removal and restoration remain open. Remove any `vibe_version` setting below 3.1.5.
 8. **agy, once a Google key is on the machine:** preparation, the pack on 1.5.15 and one invalid-key run kept as the sample for classifying its failures.
 
 Copy-rules stays open in the owning project: carry forward the undefined digest reference, the missing snapshot parent and the stdout/stderr assertion, reproduce the documented command and run the focused tests before acceptance.
@@ -105,7 +107,7 @@ Copy-rules stays open in the owning project: carry forward the undefined digest 
 
 The order and the reason for each step are in the [development strategy](planning/development-strategy.md#what-we-work-on).
 
-1. **Release 2.2.2** (owner, 2026-11-23; with the Vibe 3.1.5 fix, owner, 2026-12-02) from `release/2.2.2`. Still to do, in this order: the worker builds and checks that branch's archive (step 1 above) and reports its hash and checksums; then, on the owner's word, that same archive is tagged on the branch head and published from the worker machine. Set the release date in its changelog heading then.
+1. **Release 2.2.2** from `release/2.2.2`. The exact branch archive was built and checked. On the owner’s word, tag the branch head and publish that same archive from the worker machine. Set the release date in its changelog heading then.
 2. **Release 2.2.3.** All seven steps are written and on `main`: the counts, readiness that prepares itself, the Keychain key, the single retry, a failed preparation that names its cause, the Vibe 3.1.5 floor with one layout, and bundled skills by origin. It waits for the worker's trial on an installed archive (step 7 above). The retry, the named cause and a new bundled skill cannot be forced and stay "fake worker only" until they happen.
 3. **A worker rule that spellings agree** where an option, key or field is defined, parsed and used, as its own five-run set after the brief's.
 4. **The correction's turn budget,** once a record shows where its 25 turns went.

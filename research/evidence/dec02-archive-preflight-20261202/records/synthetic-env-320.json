@@ -1,0 +1,20 @@
+{
+  "execution": {
+    "state": "completed",
+    "stop_reason": "end_turn"
+  },
+  "tool_calls_by_kind": {
+    "reads": 0,
+    "writes": 0,
+    "edits": 0,
+    "other": 0,
+    "denied": 1
+  },
+  "usage": {
+    "toolCalls": {
+      "executed": 0,
+      "deniedByHandler": 0,
+      "deniedByPolicy": 1
+    }
+  }
+}

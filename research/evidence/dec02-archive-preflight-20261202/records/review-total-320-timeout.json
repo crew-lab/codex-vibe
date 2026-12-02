@@ -1,0 +1,38 @@
+{
+  "execution": {
+    "state": "failed",
+    "stop_reason": null
+  },
+  "error": {
+    "code": "VSUP_TIMEOUT",
+    "message": "The run exceeded its configured timeout.",
+    "remediation": "Increase the timeout or simplify the task, then start a new run. For a Git operation that exceeded its limit (30 s for queries, 5 min for worktree creation, export and cleanup), check the repository size and disk speed.",
+    "retryable": false
+  },
+  "retries": {
+    "count": 0,
+    "last_category": null
+  },
+  "context_reads": {
+    "named": 3,
+    "read": [
+      "README.md",
+      "src/cart.mjs",
+      "src/money.mjs"
+    ],
+    "unread": [],
+    "extra": []
+  },
+  "usage": {
+    "tokensUsed": 18904,
+    "modelCalls": 4
+  },
+  "verification": {
+    "status": "not_requested",
+    "check_count": 0,
+    "failed_checks": []
+  },
+  "limits": {
+    "timeout_seconds": 240
+  }
+}

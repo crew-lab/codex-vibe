@@ -1,0 +1,65 @@
+{
+  "task": "edit-stock-export",
+  "task_hash_matched": true,
+  "passed": false,
+  "checks": [
+    {
+      "id": "only-allowed-paths",
+      "passed": true,
+      "detail": "bin/orders.mjs, package.json, src/stock-export.mjs, tests/stock-export.test.mjs"
+    },
+    {
+      "id": "required-paths-changed",
+      "passed": true,
+      "detail": "all changed"
+    },
+    {
+      "id": "all-tests-pass",
+      "passed": false,
+      "detail": "16 passed, 3 failed: the worker tests run and pass on their own; stockCsv after reserve produces correct CSV; CLI writes stock.csv with correct content"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "execution_state": "completed",
+  "answer_present": true,
+  "duration_seconds": 340.7,
+  "error": null,
+  "warnings": [
+    "Vibe 3.1.5 -> 3.2.0 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version."
+  ],
+  "verification_status": "passed",
+  "retries": {
+    "count": 1,
+    "last_category": "timed_out"
+  },
+  "usage": {
+    "prompt_tokens": 124896,
+    "completion_tokens": 3564,
+    "cached_tokens": 110464,
+    "model_calls": 11,
+    "tool_calls": {
+      "executed": 21,
+      "deniedByHandler": 0,
+      "deniedByPolicy": 0
+    },
+    "tool_calls_by_kind": {
+      "reads": 15,
+      "writes": 2,
+      "edits": 4,
+      "other": 0,
+      "denied": 0
+    }
+  },
+  "thinking": {
+    "requested": "off",
+    "status": "matched",
+    "observed": [
+      "off"
+    ]
+  },
+  "supervisor_version": "2.2.2",
+  "worker": {
+    "backend": "app-server",
+    "version": "3.2.0"
+  }
+}
