@@ -160,7 +160,7 @@ const unchanged: IssueRedactor = (text) => text;
 function issueText(issue: unknown, redact: IssueRedactor): string {
   let text: string;
   try { text = typeof issue === 'string' ? issue : JSON.stringify(issue) ?? String(issue); } catch { text = String(issue); }
-  text = redact(text);
+  text = redact(text).replace(/[^\x20-\x7e]/g, '?');
   return text.length > MAX_ISSUE_CHARS ? `${text.slice(0, MAX_ISSUE_CHARS)}...` : text;
 }
 

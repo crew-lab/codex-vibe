@@ -251,6 +251,16 @@ describe('compareReadback on unit inputs', () => {
     expect(text.split('; ').length).toBeLessThanOrEqual(21);
   });
 
+  it('redacts a secret that straddles the cut, and replaces characters outside printable ASCII', () => {
+    const wire = cleanWire(plan.expectation, 'off');
+    const padding = 'p'.repeat(MAX_ISSUE_CHARS - 8);
+    ((wire.runtime as Json).runtime as Json).issues = [`${padding}secret-token-value tail`, 'line one\nline two\u001b[31m'];
+    const text = formatReadbackMismatches(compareReadback(plan.expectation, observe(wire), { checkThinking: true }), (value) => value.replaceAll('secret-token-value', '[REDACTED]'));
+    expect(text).not.toContain('secret-t');
+    expect(text).toContain(`(1) ${padding}[REDACTE...`);
+    expect(text).toContain('(2) line one?line two?[31m');
+  });
+
   it('gives each runtime issue its own text, bounded, redacted before the cut, while other values keep the short bound', () => {
     const issue = { file: 'agents/supervisor.toml', message: `The agent sets bypass_tool_permissions, which an agent may not set; the setting is ignored. ${'Details follow. '.repeat(10)}` };
     const wire = cleanWire(plan.expectation, 'off');
