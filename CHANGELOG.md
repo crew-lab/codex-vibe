@@ -30,7 +30,7 @@ A worker update no longer stops work until someone repairs it by hand.
 
 ### Fixed
 
-- Vibe 3.1.4 and later run again: the tool denylists go into the run's private Vibe configuration, and the model-catalog setting uses its new name from 3.1.5. Without this, preparation failed on these versions and no run could start.
+- Vibe 3.1.5 runs: the tool denylists go into the run's private Vibe configuration, and the model-catalog setting uses its new name. Without this, preparation failed on Vibe releases after 3.1.3 and no run could start. The fix was tested on 3.1.5.
 
 ### Changed
 
