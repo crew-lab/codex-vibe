@@ -2,16 +2,21 @@
 
 ## 2.2.3 — unreleased
 
-The supervisor repairs what it can prove safe, and stops only for what needs the owner.
+The supervisor repairs what it can prove safe, stops only for what needs the owner, and says why when it stops. Vibe 3.1.5 is the minimum.
 
 ### Added
 
 - Readiness prepares a new supervisor build and a fresh install by itself, with the same no-inference preparation, lock and retryable `VSUP_PREPARING` a worker update already uses. A receipt from another build, or no receipt, is prepared at the next workspace readiness check. On a first install, where neither a pin manifest nor any earlier pin record exists, readiness writes the manifest first, once every installed file matches its `RECORD` hash. A manifest that is gone while a receipt or pin history remains beside it is not written again automatically, and a preparation that ran and failed is still not retried until something changes ([preparation](docs/preparation.md#after-an-install-or-update)).
 - `prepare check` no longer needs `--kit`: without it the packaged conformance script is used; with it the kit is checked against the installed build as before, which confirms a release install. The receipt records which one was used (`kit`: `packaged` or `verified`). Blockers print `prepare check --config <path>` with nothing left to fill in.
 - Readiness looks for the Mistral key in the macOS Keychain when `MISTRAL_API_KEY` is not set. A key that is not there blocks readiness with the existing remedy, and adding it is seen at the next readiness check with no restart; a Keychain that is locked, denies access or does not answer is reported as unknown and does not block. Only the fact that a key was found is remembered, never the key.
+- A failed run that may be started again once says so. `retry_after_seconds` appears beside `task_authorize` on status, result and a start that waited when the error is retryable and the run kept no writes, whether or not the task reached the worker. The coordinator skill then waits that long, authorizes the same request again and starts once; a second retryable failure is reported. The wait is the error's own when it carries one, 300 seconds after a rate limit and 60 otherwise. The supervisor itself still never retries, and a failed edit with changed files is only reported.
+- A preparation that fails says why. Vibe's runtime issues appear whole in the finding (the first five, 360 characters each, redacted before they are cut), in the no-inference preparation and in a run's `readback_mismatch`. The readiness blocker for a failed preparation carries `settings_change`, one sentence naming the settings the new worker version added or removed, and keeps it after a restart.
+- A bundled Vibe skill is accepted by its origin, not by a list of names ([ADR 0006](docs/adr/0006-bundled-vibe-skills.md), amended): source `plugin`, scope `builtin`, no registry, a well-formed `vibe:` name that does not repeat. A Vibe release that ships one more bundled skill no longer fails every preparation and run; a name this build has not seen is listed in the warning after an automatic refresh.
+- The coordinator skill says that a `completed` edit is judged by its acceptance contract and the coordinator's checks whatever `stop_reason` says, so a patch kept after a late provider error is not rejected for not ending with `end_turn`.
 
 ### Changed
 
+- The minimum Vibe is 3.1.5 (it was 3.1.2), and nothing in the supervisor depends on which Vibe version is installed. Every run uses one layout: the tool denylist in the run's private Vibe configuration, an agent profile that carries only `permission = "ask"`, and the current setting names. A configuration whose `vibe_version` is below 3.1.5 is refused with the new minimum; remove the line or raise it. For an older Vibe use 2.2.2.
 - A refresh that could not run, and so wrote no receipt, is reported for a minute before the same refresh is tried again, as a refused pin already is. A different refresh that becomes due in that minute starts at once.
 
 ### Fixed
@@ -45,6 +50,10 @@ A worker update no longer stops work until someone repairs it by hand.
 - `vibe_edit_thinking` (`off` by default, or `high`): the thinking level of an edit session, boot-bound and read back like `vibe_review_thinking`. Not yet measured on a worker.
 - `doctor` checks the Codex registration (the Node binary, the CLI path, `--config`, and a `tool_timeout_sec` of at least 360) and names the `setup` command that fixes it; a missing registration is a warning. The README registers the server with `setup`.
 - Quality-pack records carry the duration, cached tokens, tool calls by kind, the error code and reason, warnings, the verification status and retry notices; `runs export` adds `retries` and `tool_calls_by_kind`.
+
+### Fixed
+
+- Vibe 3.1.5 runs: the tool denylists go into the run's private Vibe configuration, and the model-catalog setting uses its new name. Without this, preparation failed on Vibe releases after 3.1.3 and no run could start. The fix was tested on 3.1.5.
 
 ### Changed
 
