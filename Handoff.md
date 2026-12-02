@@ -1,19 +1,19 @@
 # Current state — 2026-12-02
 
-**The goal:** Codex hands a task to a worker (Vibe 3.1.2 or later; agy 1.5.8 or later, experimental), the worker reviews or implements it, and it works well every time: stable, fault tolerant, resilient, flexible and efficient. This page holds only what works, what does not, and what is next; the reasons and the order of work are in the [development strategy](planning/development-strategy.md).
+**The goal:** Codex hands a task to a worker (Vibe 3.1.5 or later from 2.2.3, 3.1.2 or later before it; agy 1.5.8 or later, experimental), the worker reviews or implements it, and it works well every time: stable, fault tolerant, resilient, flexible and efficient. This page holds only what works, what does not, and what is next; the reasons and the order of work are in the [development strategy](planning/development-strategy.md).
 
 ## Where things are
 
 - **Released:** v2.2.1 (2026-11-15) ([changelog](CHANGELOG.md)). `agy` remains opt-in and experimental.
-- **2.2.2 is the branch `release/2.2.2`, not yet tagged:** the release commit `3c95a61` plus the Vibe 3.1.5 fix (owner, 2026-12-02). Without the fix it fails preparation on every Vibe after 3.1.3, as the released 2.2.1 does. Its code is what the worker tested on 2026-11-29, and `verify:release` passed on the branch. The worker rebuilds and checks the archive from that branch (step 1 under Next), and the tag goes on its head. `main` is 2.2.3 work, so 2.2.2 is never built from it.
-- **2.2.3: all seven steps are written** and on `main`. Vibe 3.1.5 is its minimum. A source build has shown on a worker that readiness prepares itself and finds the Keychain key (2026-11-30); everything else in it is tested with the fake worker only, and no hosted run has used it.
+- **2.2.2 is the branch `release/2.2.2`, not yet tagged:** the release commit `3c95a61` plus the Vibe 3.1.5 fix (owner, 2026-12-02). Without the fix it fails preparation on every Vibe after 3.1.3, as the released 2.2.1 does. Its code is what the worker tested on 2026-11-29, and CI passed on the branch on Node 20 and 24 (`45a0a07`). The worker rebuilds and checks the archive from that branch (step 1 under Next), and the tag goes on its head. `main` is 2.2.3 work, so 2.2.2 is never built from it.
+- **2.2.3: all seven steps are written** and on `main`, where CI passes on Node 20 and 24 (`ba9a466`). Vibe 3.1.5 is its minimum. A source build has shown on a worker that readiness prepares itself and finds the Keychain key (2026-11-30); everything else in it is tested with the fake worker only, and no hosted run has used it.
 - **The latest hosted trials** passed on Vibe 3.1.5 with a patched 2.2.2 archive, including a review and an edit through the Codex command line. See Evidence.
 
 ## What works
 
 Shown on a worker:
 
-- **Vibe passes the quality pack:** 12 of 12 on 3.1.2 (2026-11-14), and 4 of 4 on 3.1.3 on 2026-11-18, 11-19 and 11-21. Every review read exactly its three named files, with thinking `high`.
+- **Vibe passes the quality pack:** 12 of 12 on 3.1.2 (2026-11-14), 4 of 4 on 3.1.3 on 2026-11-18, 11-19 and 11-21, and 4 of 4 on 3.1.5 (2026-11-29). Every review read exactly its three named files, with thinking `high`.
 - **A worker update repairs itself.** A downgrade and an upgrade between 3.1.2 and 3.1.3 each re-pinned and re-prepared in about 18 seconds with no manual step. A changed file under the same version blocked the start with `file-mismatch` and left the grant unspent; restoring the file let that grant start.
 - **The supervisor names the Vibe model,** and a provider refusal is reported as itself: selecting a model outside the plan gave `provider_refused` with the model and the provider's message, before any file was read.
 - **Vibe's provider waits and project context are the supervisor's** and are read back: 300 seconds for first output, 120 for a silent stream, 180 for retrying a call, project context off.
@@ -38,7 +38,7 @@ Written and tested with the fake worker only, in 2.2.3 on `main`:
 - the no-inference preparation fails on a missing hook or skill count, as a run does;
 - `prepare check` no longer needs `--kit`, which now only confirms a release install;
 - a missing Keychain key blocks readiness, a key added later is found with no restart, and a locked or slow Keychain does not block;
-- a failed run that may be started again once carries `retry_after_seconds` beside `task_authorize`, and the skill retries it once with a new grant; never when an edit kept writes, and never by the supervisor;
+- a failed run that may be started again once carries `retry_after_seconds` beside `task_authorize`, and the skill retries it once with a new grant; the server gives that signal once per request, never when an edit's patch lists changed files, and never retries by itself;
 - a preparation that fails gives Vibe's own issue text whole and names the settings the new version added or removed;
 - one layout for every run, with the denylist in the run's private Vibe configuration, and no code that depends on the Vibe version;
 - a bundled Vibe skill is accepted by its origin, and a name not seen before is listed in the refresh warning ([ADR 0006](docs/adr/0006-bundled-vibe-skills.md), amended).
@@ -47,7 +47,7 @@ Written and tested with the fake worker only, in 2.2.3 on `main`:
 
 - **The hard edit passes 3 of 5 on its patch and 2 of 5 end to end.** Both rejected patches chose a spelling the brief had not given. The new brief has not run on Vibe.
 - **A correction does not converge.** One from the original base and one that continued from the rejected patch were both rejected; the second used all 25 turns and 670,000 tokens in 61 seconds.
-- **A stalled stream can still cost a run.** Vibe retries once after 120 silent seconds. On 2026-11-19 a stall after the writes lost a patch that passed 20 of 20 independent tests; the November 29 shipping trial verified that the supervisor preserves audited writes after a late provider failure. A stall in mid-work still fails the run.
+- **A stalled stream can still cost a run.** Vibe retries once after 120 silent seconds. A stall after an edit's writes now keeps the patch (seen on 2026-11-29); a stall in mid-work still fails the run, and until 2.2.3 nothing retries it.
 - **A Vibe release can stop all work until the supervisor is fixed.** Two releases in a week did: preparation failed closed after each, and it took a person reading Vibe's source to find why. The released 2.2.1 cannot run on a current Vibe. 2.2.3 makes the blocker name the cause; it cannot make the fix.
 - **The desktop app's approval prompts have not been seen.** The command-line delegation passed with Codex's automatic approval review; with the approval policy `never`, Codex blocked the start before dispatch.
 - **Nothing shows Vibe itself refusing a denylisted path** since the denylist moved to the private configuration: the read-back shows Vibe holds it, and the approval handler refuses such a path either way.
@@ -64,15 +64,9 @@ Written and tested with the fake worker only, in 2.2.3 on `main`:
 
 ## Evidence
 
-**Worker updates (2026-11-23).** Vibe 3.1.4 re-pinned automatically but failed preparation: read-back reported runtime issues and missing tool denylists, so dispatch was blocked. Antigravity 1.5.15 automatically re-prepared successfully with skip-permissions; hosted readiness remains blocked by the missing Google key. Neither update has a hosted quality result. [Evidence](research/evidence/worker-updates-20261123/README.md)
-
-**Vibe 3.1.5 (2026-11-29).** The unmodified 2.2.2 source build failed preparation on runtime issues and missing tool denylists and model-catalog settings. The compatibility fix writes denylists to the run’s private Vibe configuration and uses the renamed model-catalog setting on 3.1.5. The patched 2.2.2 archive passed installed preparation and all four hosted pack tasks. The shipping provider stalled after the writes, and the supervisor preserved the audited patch, which passed its contract and 14 tests. December billing allocation remains unverified. [Trial records and archive checksums](research/evidence/vibe-315-patched-222-20261129/README.md)
-
-**Native Codex CLI (2026-11-29).** Both instruction revisions passed a review and an edit through native MCP on the patched 2.2.2 archive. Both revisions also passed through their named reviewer agents in stored CLI sessions. Interactive desktop prompts remain unverified. [Native trial evidence](research/evidence/vibe-315-native-codex-20261129/README.md)
-
-**2.2.3 readiness (2026-11-30).** On source commit `1c33a50` plus the local Vibe compatibility patch, Vibe 3.1.5 auto-prepared from a valid pin without a receipt and from fresh state. Removing the pin while preserving the receipt blocked readiness until explicit re-pinning. Live Keychain discovery passed. Removal and restoration passed with a simulated Keychain only. [Readiness trial](research/evidence/vibe-315-readiness-223-20261130/README.md)
-
-
+- 2026-11-30: [readiness of a 2.2.3 source build on Vibe 3.1.5](research/evidence/vibe-315-readiness-223-20261130/README.md).
+- 2026-11-29: [the 2.2.2 archive with the fix on Vibe 3.1.5, with its checksums](research/evidence/vibe-315-patched-222-20261129/README.md), [a review and an edit through the Codex command line](research/evidence/vibe-315-native-codex-20261129/README.md).
+- 2026-11-23: [the Vibe and agy updates](research/evidence/worker-updates-20261123/README.md).
 - 2026-11-21: [the 2.2.2 build on Vibe 3.1.3](research/evidence/vibe-313-main-70b2c16-20261121/README.md), [agy 1.5.11 preparation](research/evidence/agy-1511-preparation-20261121/README.md).
 - 2026-11-20: [the stock-export brief with stand-in workers](research/evidence/stock-export-brief-standin-20261120/README.md).
 - 2026-11-19: [the hard edit on Vibe 3.1.3](research/evidence/vibe-313-stock-export-20261119/README.md).
@@ -133,7 +127,7 @@ git clone https://github.com/crew-lab/codex-vibe.git vibe-supervisor && cd vibe-
 CACHE="$PWD/.npm-offline-cache" && node -e 'const l=require("./package-lock.json");const s=new Set();for(const[k,v]of Object.entries(l.packages)){if(!k||v.link||!v.version)continue;s.add((v.name||k.slice(k.lastIndexOf("node_modules/")+13))+"@"+v.version)}console.log([...s].join("\n"))' | xargs -P 8 -n 1 npm cache add --cache "$CACHE" && VIBE_SUPERVISOR_TEST_NPM_CACHE="$CACHE" npm run package:rc
 ```
 
-Install the archive and configure it as in [local operation](docs/local-operation.md). Vibe runs only on the machine that has it installed. On 2.2.2, run `vibe-supervisor pin-manifest`, then `vibe-supervisor prepare check --kit <absolute path of the kit> --config "$CONFIG"` once, because readiness and every start need its pass. From 2.2.3 the first workspace readiness check pins and prepares by itself, and `prepare check --kit` only confirms a release install. After a Vibe or agy update, readiness re-pins and re-prepares by itself ([preparation](docs/preparation.md#after-a-worker-update)); rerun the quality pack.
+Install the archive and configure it as in [local operation](docs/local-operation.md). Vibe runs only on the machine that has it installed. On 2.2.2, run `vibe-supervisor pin-manifest`, then `vibe-supervisor prepare check --kit <absolute path of the kit> --config "$CONFIG"` once, because readiness and every start need its pass. From 2.2.3 the first workspace readiness check pins and prepares by itself, `prepare check --kit` only confirms a release install, and the installed Vibe must be 3.1.5 or later. After a Vibe or agy update, readiness re-pins and re-prepares by itself ([preparation](docs/preparation.md#after-a-worker-update)); rerun the quality pack.
 
 ## Pointers
 
@@ -145,7 +139,7 @@ Source repository only, not shipped: the quality pack's `scripts/quality-pack.mj
 |---|---|
 | MCP server and tool schemas | `src/mcp/` |
 | Run lifecycle, one active slot, deadline, watchdog, retention, owner lock, policy reread and readiness receipts, saved-run routing after `--isolated` reconnect | `src/core/`, `src/config/policy.ts` |
-| App-server client: backend, JSON-RPC transport, protocol subset, the per-version wire table, session configuration and read-back, managed-config endpoint, bundled skills, approval handler, event validator, usage and outcome mapping, pin check, credentials, workspace listing; the reaper | `src/backends/app-server.ts`, `src/backends/app-server/`, `src/process/reaper.ts` |
+| App-server client: backend, JSON-RPC transport, protocol subset, the wire table, session configuration and read-back, managed-config endpoint, bundled skills, approval handler, event validator, usage and outcome mapping, pin check, credentials, workspace listing; the reaper | `src/backends/app-server.ts`, `src/backends/app-server/`, `src/process/reaper.ts` |
 | Antigravity backend, its hook and probes (experimental) | `src/backends/antigravity.ts`, `src/backends/antigravity/`, `src/preparation/antigravity-*.ts` |
 | Acceptance contracts, assessments and verification | `src/acceptance/` |
 | Reports, private-file reads, model observations | `src/reporting/` |
