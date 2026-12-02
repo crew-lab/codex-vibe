@@ -1788,7 +1788,7 @@ export class RunManager {
     if (isTerminal(current) || current === "closing") return;
     if (current === "completed") return;
     let outcome = withProviderRetry(requested, runtime.providerRetry);
-    if (outcome.state === "completed") noteRetryBeforeProviderError(runtime);
+    if (outcome.state === "completed") { noteRetryBeforeProviderError(runtime); this.retriedRequests.delete(retryRequestKey(runtime.record)); }
     try {
       await this.ensureLoaded(runtime);
       this.endTranscriptTurn(runtime);
@@ -2344,7 +2344,7 @@ export class RunManager {
   private automaticRetry(record: RunRecord): RetryDecision {
     if (record.state !== "failed" || record.error?.retryable !== true) return {};
     if (!this.neverSent(record) && (!this.sentAndFailed(record) || !noChangedFiles(record))) return {};
-    const request = record.dispatch?.request_sha256 ?? `${record.mode}\0${record.sourceWorkspace}\0${record.taskSha256}`;
+    const request = retryRequestKey(record);
     const first = this.retriedRequests.get(request);
     if (first !== undefined && first !== record.runId) return { alreadyRetried: true };
     this.retriedRequests.set(request, record.runId);
@@ -2402,6 +2402,10 @@ function noChangedFiles(record: RunRecord): boolean {
 }
 
 interface RetryDecision { after?: number; alreadyRetried?: true }
+
+function retryRequestKey(record: RunRecord): string {
+  return record.dispatch?.request_sha256 ?? `${record.mode}\0${record.sourceWorkspace}\0${record.taskSha256}`;
+}
 
 const ALREADY_RETRIED = "this request already failed once on this server and was allowed its one retry, so report this failure and do not start it again by yourself";
 

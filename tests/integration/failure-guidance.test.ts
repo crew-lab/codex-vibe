@@ -180,6 +180,21 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     expect(result.retry_after_seconds).toBeUndefined();
   });
 
+  it("is given again for a later delegation of the same request once a run of it has completed", async () => {
+    const context = await box();
+    const broken = () => supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", { error_code: "incomplete_stream" }, true);
+    const first = await failReview(context, broken());
+    expect(first.retry_after_seconds).toBe(60);
+    await context.manager.close({ run_id: String(first.run_id) });
+    const started = await authorizedReviewStart(context.manager, { task: "Review a.txt.", cwd: context.workspace });
+    const { callbacks } = await context.callbacksOf(started.run_id);
+    await callbacks.onState("completed", { result: { stopReason: "end_turn", finalText: "No findings." } });
+    expect((await context.settled(started.run_id)).state).toBe("completed");
+    await context.manager.close({ run_id: started.run_id });
+    const later = await failReview(context, broken());
+    expect(later.retry_after_seconds).toBe(60);
+  });
+
   it("takes the wait the error already carries", async () => {
     const context = await box();
     const status = await failReview(context, supervisorError("VSUP_BACKEND_ERROR", "Settling.", { retry_after_seconds: 12.5 }, true));
