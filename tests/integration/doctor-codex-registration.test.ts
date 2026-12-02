@@ -24,7 +24,7 @@ async function tempDir(): Promise<string> {
 
 const backend = {
   kind: 'app-server',
-  probe: async () => ({ available: true, backend: 'app-server', executable: '/x/vibe-app-server', version: '3.1.2' })
+  probe: async () => ({ available: true, backend: 'app-server', executable: '/x/vibe-app-server', version: '3.1.5' })
 } as unknown as SupervisorBackend;
 
 interface Fixture { home: string; project: string; configPath: string; codexFile: string }

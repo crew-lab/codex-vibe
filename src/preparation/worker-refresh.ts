@@ -6,7 +6,7 @@ import { supervisorError } from '../contracts.js';
 import type { OwnerLock } from '../core/owner-lock.js';
 import { generatePinManifest, loadPinManifest, locateEnvironment, PinCheckError, type PinGenerateOptions, type PinManifest } from '../backends/app-server/pin.js';
 import { PIN_HISTORY_DIRECTORY, replacePinManifest, type PinReplacement } from '../backends/app-server/pin-replace.js';
-import { receiptPath, type PreparationComponentName, type PreparationFacts, type SettingsChange } from './evidence.js';
+import { receiptPath, type NewBundledSkills, type PreparationComponentName, type PreparationFacts, type SettingsChange } from './evidence.js';
 import { acquirePreparationLock } from './lock.js';
 import { runPreparation, type PreparationResult, type ReportedFinding, type RunPreparationInput } from './run.js';
 
@@ -90,12 +90,13 @@ export function workerDisplayName(backend: BackendKind): string {
   return backend === 'antigravity' ? 'Antigravity CLI' : 'Vibe';
 }
 
-export function refreshWarning(backend: BackendKind, from: string, to: string | null, settings?: SettingsChange): string {
+export function refreshWarning(backend: BackendKind, from: string, to: string | null, settings?: SettingsChange, skills?: NewBundledSkills): string {
   const target = to ?? 'the installed version';
   const base = `${workerDisplayName(backend)} ${from} -> ${target} was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version.`;
   const added = settings?.added ? ` New ${workerDisplayName(backend)} settings the supervisor neither sets nor checks, so their defaults apply: ${listedNames(settings.added)}.` : '';
   const removed = settings?.removed ? ` ${workerDisplayName(backend)} settings no longer present: ${listedNames(settings.removed)}.` : '';
-  return `${base}${added}${removed}`;
+  const newSkills = skills ? ` Bundled ${workerDisplayName(backend)} skills new to this supervisor build, accepted by their built-in origin: ${listedNames(skills)}.` : '';
+  return `${base}${added}${removed}${newSkills}`;
 }
 
 export function settingsChangeNote(backend: BackendKind, settings: SettingsChange | undefined): string | undefined {

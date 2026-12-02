@@ -4,7 +4,7 @@ import { z } from "zod";
 import { assertWorkspaceRootScope } from "../security/paths.js";
 import { BACKEND_KINDS, type SupervisorConfig } from "../contracts.js";
 import { MAX_TURNS_LIMIT } from "../mcp/schemas.js";
-import { isSupportedVibeVersion } from "../backends/app-server/supported-vibe.js";
+import { MINIMUM_VIBE_VERSION, isSupportedVibeVersion } from "../backends/app-server/supported-vibe.js";
 import { SESSION_THINKING_LEVELS } from "../backends/app-server/thinking.js";
 import { VIBE_MODEL_ALIAS } from "../backends/app-server/model.js";
 
@@ -40,7 +40,7 @@ const excludedGlobString = z.string().superRefine((value, context) => {
 const baseSchema = z.object({
   version: z.literal(1),
   backend: z.enum(BACKEND_KINDS).optional(),
-  vibe_version: z.string().max(64).refine((value) => isSupportedVibeVersion(value), "must be a stable Vibe version at or above the supported minimum").optional(),
+  vibe_version: z.string().max(64).refine((value) => isSupportedVibeVersion(value), `must be a stable Vibe version at or above ${MINIMUM_VIBE_VERSION}`).optional(),
   vibe_review_thinking: z.enum(SESSION_THINKING_LEVELS).optional(),
   vibe_edit_thinking: z.enum(SESSION_THINKING_LEVELS).optional(),
   vibe_model: z.string().regex(VIBE_MODEL_ALIAS, "must be a Vibe model alias: letters, digits and . _ : / -, starting with a letter or digit, at most 100 characters").optional(),

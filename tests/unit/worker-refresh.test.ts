@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { REMEDIATION, supervisorError } from '../../src/contracts.js';
 import { PinCheckError, type PinManifest } from '../../src/backends/app-server/pin.js';
 import type { OwnerLock } from '../../src/core/owner-lock.js';
-import { effectiveTopLevelKeys, settingsChange, type PreparationFacts } from '../../src/preparation/evidence.js';
+import { effectiveTopLevelKeys, newBundledSkills, settingsChange, type PreparationFacts } from '../../src/preparation/evidence.js';
 import type { RunPreparationInput } from '../../src/preparation/run.js';
 import { decideRefresh, hasEarlierPinRecords, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, settingsChangeNote, type WorkerRefreshDependencies, type WorkerRefreshPlan } from '../../src/preparation/worker-refresh.js';
 import { DEFAULT_CONFIG } from '../../src/config/defaults.js';
@@ -102,24 +102,38 @@ describe('refreshHold', () => {
 
 describe('refresh wording', () => {
   it('names the versions for Vibe and agy', () => {
-    expect(refreshWarning('app-server', '3.1.2', '3.1.3')).toBe('Vibe 3.1.2 -> 3.1.3 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version.');
+    expect(refreshWarning('app-server', '3.1.5', '3.1.6')).toBe('Vibe 3.1.5 -> 3.1.6 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version.');
     expect(refreshWarning('antigravity', '1.5.8', '1.6.0')).toBe('Antigravity CLI 1.5.8 -> 1.6.0 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version.');
-    expect(refreshSummary('app-server', { kind: 'prepared', passed: true, repinned: true, from: '3.1.2', to: '3.1.3', reportPath: '/private/report.json', findings: [] })).toBe('Vibe 3.1.2 -> 3.1.3: re-pinned, preparation passed');
+    expect(refreshSummary('app-server', { kind: 'prepared', passed: true, repinned: true, from: '3.1.5', to: '3.1.6', reportPath: '/private/report.json', findings: [] })).toBe('Vibe 3.1.5 -> 3.1.6: re-pinned, preparation passed');
     expect(refreshSummary('app-server', { kind: 'not_needed' })).toBeUndefined();
   });
 
   it('names the settings a new version added or removed, bounded, and says nothing when they are the same', () => {
-    const base = 'Vibe 3.1.2 -> 3.1.3 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version.';
+    const base = 'Vibe 3.1.5 -> 3.1.6 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version.';
     const change = settingsChange(['active_model', 'old_flag', 'tools'], ['active_model', 'auto_compact', 'goal_mode', 'tools']);
     expect(change).toEqual({ added: { names: ['auto_compact', 'goal_mode'], total: 2 }, removed: { names: ['old_flag'], total: 1 } });
-    expect(refreshWarning('app-server', '3.1.2', '3.1.3', change)).toBe(`${base} New Vibe settings the supervisor neither sets nor checks, so their defaults apply: auto_compact, goal_mode. Vibe settings no longer present: old_flag.`);
+    expect(refreshWarning('app-server', '3.1.5', '3.1.6', change)).toBe(`${base} New Vibe settings the supervisor neither sets nor checks, so their defaults apply: auto_compact, goal_mode. Vibe settings no longer present: old_flag.`);
     expect(settingsChange(['a', 'b'], ['b', 'a'])).toBeUndefined();
-    expect(refreshWarning('app-server', '3.1.2', '3.1.3', undefined)).toBe(base);
+    expect(refreshWarning('app-server', '3.1.5', '3.1.6', undefined)).toBe(base);
     const many = settingsChange([], Array.from({ length: 25 }, (_, index) => `setting_${String(index).padStart(2, '0')}_${'x'.repeat(100)}\u0007`));
     expect(many?.added?.names).toHaveLength(20);
     expect(many?.added?.total).toBe(25);
     expect(many?.added?.names.every((name) => name.length <= 64 && /^[\x20-\x7e]+$/.test(name))).toBe(true);
-    expect(refreshWarning('app-server', '3.1.2', '3.1.3', many)).toMatch(/ and 5 more\.$/);
+    expect(refreshWarning('app-server', '3.1.5', '3.1.6', many)).toMatch(/ and 5 more\.$/);
+  });
+
+  it('names the bundled skills this build has not seen, from subject runs only, and drops malformed names', () => {
+    const base = 'Vibe 3.1.5 -> 3.1.6 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version.';
+    const report = { runs: [
+      { role: 'subject', observed: { new_bundled_skills: ['vibe:release-notes', 'team:other', 'vibe:Bad'] } },
+      { role: 'subject', observed: { new_bundled_skills: ['vibe:release-notes', 'vibe:changelog'] } },
+      { role: 'control', observed: { new_bundled_skills: ['vibe:control-only'] } }
+    ] };
+    const skills = newBundledSkills(report);
+    expect(skills).toEqual({ names: ['vibe:changelog', 'vibe:release-notes'], total: 2 });
+    expect(refreshWarning('app-server', '3.1.5', '3.1.6', undefined, skills)).toBe(`${base} Bundled Vibe skills new to this supervisor build, accepted by their built-in origin: vibe:changelog, vibe:release-notes.`);
+    expect(newBundledSkills({ runs: [{ role: 'subject', observed: { new_bundled_skills: [] } }] })).toBeUndefined();
+    expect(newBundledSkills({})).toBeUndefined();
   });
 
   it('turns the settings a failed refresh recorded into one sentence, and says nothing without them', () => {
@@ -171,11 +185,11 @@ describe('runWorkerRefresh', () => {
     const value = { path: '/lock', token: 't', released: 0, release: async () => { value.released += 1; } };
     return value;
   };
-  const manifest: PinManifest = { format: 1, version: '3.1.3', record_sha256: 'e'.repeat(64), files: {} };
+  const manifest: PinManifest = { format: 1, version: '3.1.6', record_sha256: 'e'.repeat(64), files: {} };
   const plan = (overrides: Partial<WorkerRefreshPlan> = {}): WorkerRefreshPlan => ({
     backend: 'app-server', config: { ...DEFAULT_CONFIG, paths: { vibePinManifest: '/nowhere/vibe-pin-manifest.json' } }, configPath: '/nowhere/config.toml', dataDir: '/nowhere',
-    signal: new AbortController().signal, pinTarget: { executable: '/nowhere/vibe-app-server', manifestPath: '/nowhere/vibe-pin-manifest.json', minimumVersion: '3.1.2' },
-    workerVersion: async () => '3.1.3', assess: assessments({ action: 'repin', facts: facts('passed') }, { action: 'prepare', facts: facts('stale', { changed: ['pin'] }) }), onStage: () => undefined, ...overrides
+    signal: new AbortController().signal, pinTarget: { executable: '/nowhere/vibe-app-server', manifestPath: '/nowhere/vibe-pin-manifest.json', minimumVersion: '3.1.5' },
+    workerVersion: async () => '3.1.6', assess: assessments({ action: 'repin', facts: facts('passed') }, { action: 'prepare', facts: facts('stale', { changed: ['pin'] }) }), onStage: () => undefined, ...overrides
   });
   const dependencies = (overrides: Partial<WorkerRefreshDependencies> = {}): WorkerRefreshDependencies & { prepared: RunPreparationInput[] } => {
     const prepared: RunPreparationInput[] = [];
@@ -183,7 +197,7 @@ describe('runWorkerRefresh', () => {
       prepared,
       acquireLock: async () => lock(),
       generatePinManifest: async () => manifest,
-      replacePinManifest: async () => ({ previousVersion: '3.1.2', historyPath: '/nowhere/pin-history/old.json' }),
+      replacePinManifest: async () => ({ previousVersion: '3.1.5', historyPath: '/nowhere/pin-history/old.json' }),
       runPreparation: async (input) => { prepared.push(input); return { status: 'passed', candidate_sha256: 'c'.repeat(64), hosted_acceptance: 'unverified', report_sha256: 'r'.repeat(64), report_path: '/nowhere/report.json', findings: [] }; },
       ...overrides
     };
@@ -192,10 +206,10 @@ describe('runWorkerRefresh', () => {
   it('re-pins but leaves the receipt alone when it is not one a refresh may renew', async () => {
     for (const after of [facts('passed'), facts('failed'), facts('stale', { changed: null })]) {
       const held = lock(); const deps = dependencies(); let replaced = 0;
-      deps.replacePinManifest = async () => { replaced += 1; return { previousVersion: '3.1.2', historyPath: null }; };
+      deps.replacePinManifest = async () => { replaced += 1; return { previousVersion: '3.1.5', historyPath: null }; };
       const decided = (observed: PreparationFacts, pinReason: string | null) => ({ action: decideRefresh({ backend: 'app-server', pinReason, facts: observed }), facts: observed });
       const outcome = await runWorkerRefresh(plan({ assess: assessments(decided(facts('passed'), 'manifest-version-mismatch'), decided(after, null)) }), held, deps);
-      expect(outcome).toEqual({ kind: 'repinned', from: '3.1.2', to: '3.1.3' });
+      expect(outcome).toEqual({ kind: 'repinned', from: '3.1.5', to: '3.1.6' });
       expect(replaced).toBe(1);
       expect(deps.prepared).toEqual([]);
       expect(held.released).toBe(1);
@@ -203,7 +217,7 @@ describe('runWorkerRefresh', () => {
     const prepared = dependencies();
     const refreshable = facts('stale', { changed: ['pin'] });
     expect(await runWorkerRefresh(plan({ assess: assessments({ action: decideRefresh({ backend: 'app-server', pinReason: 'manifest-version-mismatch', facts: facts('passed') }), facts: facts('passed') }, { action: decideRefresh({ backend: 'app-server', pinReason: null, facts: refreshable }), facts: refreshable }) }), lock(), prepared)).toMatchObject({ kind: 'prepared', repinned: true });
-    expect(refreshSummary('app-server', { kind: 'repinned', from: '3.1.2', to: '3.1.3' })).toBe('Vibe 3.1.2 -> 3.1.3: re-pinned; the preparation receipt was left as it is');
+    expect(refreshSummary('app-server', { kind: 'repinned', from: '3.1.5', to: '3.1.6' })).toBe('Vibe 3.1.5 -> 3.1.6: re-pinned; the preparation receipt was left as it is');
   });
 
   it('pins a manifest that does not exist yet, then prepares with the packaged script', async () => {
@@ -211,7 +225,7 @@ describe('runWorkerRefresh', () => {
     deps.replacePinManifest = async (_path, pinned) => { written = pinned; return { previousVersion: null, historyPath: null }; };
     const decided = (observed: PreparationFacts, pinReason: string | null) => ({ action: decideRefresh({ backend: 'app-server', pinReason, facts: observed, earlierPinRecords: false }), facts: observed });
     const outcome = await runWorkerRefresh(plan({ assess: assessments(decided(facts('missing'), 'manifest-missing'), decided(facts('missing'), null)), onStage: (stage) => { stages.push(stage); } }), held, deps);
-    expect(outcome).toMatchObject({ kind: 'prepared', passed: true, repinned: true, to: '3.1.3' });
+    expect(outcome).toMatchObject({ kind: 'prepared', passed: true, repinned: true, to: '3.1.6' });
     expect(outcome).not.toHaveProperty('from', expect.anything());
     expect(written).toEqual(manifest);
     expect(stages).toEqual(['pinning', 'preparing']);
@@ -256,8 +270,8 @@ describe('runWorkerRefresh', () => {
     await runWorkerRefresh(plan({ assess: async () => ({ action: 'prepare', facts: facts('stale', { changed: ['pin'], worker_version: '3.1.1', previous_worker_version: '3.0.9' }) }) }), lock(), deps);
     expect(deps.prepared[0]).toMatchObject({ previousWorkerVersion: '3.1.1' });
     const same = dependencies();
-    await runWorkerRefresh(plan({ assess: async () => ({ action: 'prepare', facts: facts('failed', { interrupted: true, worker_version: '3.1.3', previous_worker_version: '3.1.2' }) }) }), lock(), same);
-    expect(same.prepared[0]).toMatchObject({ previousWorkerVersion: '3.1.2' });
+    await runWorkerRefresh(plan({ assess: async () => ({ action: 'prepare', facts: facts('failed', { interrupted: true, worker_version: '3.1.6', previous_worker_version: '3.1.5' }) }) }), lock(), same);
+    expect(same.prepared[0]).toMatchObject({ previousWorkerVersion: '3.1.5' });
   });
 
   it('hands on the settings change a failed preparation recorded, and adds nothing when there is none', async () => {
@@ -270,9 +284,9 @@ describe('runWorkerRefresh', () => {
   it('re-pins, then prepares with the previous version and releases the lock', async () => {
     const held = lock(); const deps = dependencies(); const stages: string[] = [];
     const outcome = await runWorkerRefresh(plan({ onStage: (stage) => { stages.push(stage); } }), held, deps);
-    expect(outcome).toMatchObject({ kind: 'prepared', passed: true, repinned: true, from: '3.1.2', to: '3.1.3' });
+    expect(outcome).toMatchObject({ kind: 'prepared', passed: true, repinned: true, from: '3.1.5', to: '3.1.6' });
     expect(stages).toEqual(['pinning', 'preparing']);
-    expect(deps.prepared[0]).toMatchObject({ origin: 'automatic', previousWorkerVersion: '3.1.2', stderr: 'ignore' });
+    expect(deps.prepared[0]).toMatchObject({ origin: 'automatic', previousWorkerVersion: '3.1.5', stderr: 'ignore' });
     expect(held.released).toBe(1);
   });
 

@@ -41,8 +41,8 @@ beforeEach(async () => { temporary = await realpath(await mkdtemp(path.join(tmpd
 afterEach(async () => { await rm(temporary, { recursive: true, force: true }); });
 
 describe('session agentConfig', () => {
-  it('keeps the full denylist in private Vibe config on 3.1.5', async () => {
-    const plan = buildSessionConfig({ mode: 'edit', workspace, runDirectory: temporary, maxTurns: 12, vibeVersion: '3.1.5' });
+  it('keeps the full denylist in private Vibe config', async () => {
+    const plan = buildSessionConfig({ mode: 'edit', workspace, runDirectory: temporary, maxTurns: 12 });
     await writeSessionFiles(plan);
     const configPath = path.join(plan.directories.vibeHome, 'config.toml');
     const tools = Object.fromEntries(PROFILE_TOOLS.edit.map((tool) => [tool, { denylist: workspaceDenylist(workspace) }]));
@@ -110,19 +110,17 @@ describe('session agentConfig', () => {
 });
 
 describe('supervisor agent profile', () => {
-  it('asks for every profile tool and carries the denylist without any allowlist', () => {
+  it('asks for every profile tool and leaves the denylist to the private config', () => {
     for (const mode of ['review', 'edit'] as const) {
       const plan = buildSessionConfig({ mode, workspace, runDirectory, maxTurns: 5 });
       const parsed = parse(plan.profile.content) as Record<string, unknown>;
-      expect(Object.keys(parsed).sort()).toEqual(['description', 'display_name', 'safety', 'tools']);
-      expect(parsed.safety).toBe(mode === 'review' ? 'safe' : 'destructive');
+      expect(Object.keys(parsed).sort()).toEqual(['description', 'display_name', 'tools']);
       const tools = parsed.tools as Record<string, Record<string, unknown>>;
       expect(Object.keys(tools)).toEqual([...PROFILE_TOOLS[mode]]);
-      for (const policy of Object.values(tools)) {
-        expect(Object.keys(policy).sort()).toEqual(['denylist', 'permission']);
-        expect(policy.permission).toBe('ask');
-        expect(policy.denylist).toEqual(workspaceDenylist(workspace));
-      }
+      for (const policy of Object.values(tools)) expect(policy).toEqual({ permission: 'ask' });
+      const privateTools = (parse(plan.privateConfig) as { tools: Record<string, Record<string, unknown>> }).tools;
+      expect(Object.keys(privateTools)).toEqual([...PROFILE_TOOLS[mode]]);
+      for (const policy of Object.values(privateTools)) expect(policy).toEqual({ denylist: workspaceDenylist(workspace) });
       expect(plan.profile.file).toBe(path.join(runDirectory, 'vibe-home', 'agents', `${AGENT_NAMES[mode]}.toml`));
     }
   });
@@ -192,7 +190,7 @@ describe('child process environment additions', () => {
       VIBE_API_TIMEOUT: '300',
       VIBE_API_STREAM_IDLE_TIMEOUT: '120',
       VIBE_API_RETRY_MAX_ELAPSED_TIME: '180',
-      VIBE_EXPERIMENTAL_ENABLE_MODEL_CATALOG: 'false',
+      VIBE_ENABLE_MODEL_CATALOG: 'false',
       VIBE_EXPERIMENTAL_ENABLE_REGISTRY_SKILLS: 'false',
       VIBE_EXPERIMENTS__ENABLE: 'false',
       VIBE_SESSION_LOGGING__ENABLED: 'false',
@@ -260,7 +258,7 @@ describe('read-back expectation', () => {
     expect(plan.expectation.tools).toEqual(plan.agentConfig.enabledTools);
     expect(plan.expectation.disabledTools).toEqual(plan.agentConfig.disabledTools);
     expect(Object.keys(plan.expectation.toolPolicies)).toEqual(plan.agentConfig.enabledTools);
-    expect(plan.expectation.toolPolicies.edit).toEqual({ permission: 'ask', denylist: plan.profile.document.tools.edit?.denylist });
+    expect(plan.expectation.toolPolicies.edit).toEqual({ permission: 'ask', denylist: (parse(plan.privateConfig) as { tools: Record<string, { denylist: string[] }> }).tools.edit?.denylist });
     const paths = plan.expectation.settings.map((setting) => setting.path.join('.'));
     expect(paths).toContain('enable_subagents');
     expect(paths).toContain('session_logging.enabled');
@@ -303,18 +301,19 @@ describe('excluded globs in the denylist', () => {
     }
   });
 
-  it('puts the same merged list in the profile of every tool and in the read-back expectation', () => {
+  it('puts the same merged list in the private config of every tool and in the read-back expectation, and none in the profile', () => {
     const excluded = ['*.tfvars', 'fixtures/private/**'];
     const merged = workspaceDenylist(workspace, excluded);
     for (const mode of ['review', 'edit'] as const) {
       const plan = buildSessionConfig({ mode, workspace, runDirectory, maxTurns: 5, excludedGlobs: excluded });
-      const parsed = parse(plan.profile.content) as { tools: Record<string, { denylist: string[] }> };
+      const parsed = parse(plan.privateConfig) as { tools: Record<string, { denylist: string[] }> };
       expect(Object.keys(parsed.tools)).toEqual([...PROFILE_TOOLS[mode]]);
       for (const tool of PROFILE_TOOLS[mode]) {
         expect(parsed.tools[tool]?.denylist).toEqual(merged);
-        expect(plan.profile.document.tools[tool]?.denylist).toEqual(merged);
+        expect(plan.profile.document.tools[tool]).toEqual({ permission: 'ask' });
         expect(plan.expectation.toolPolicies[tool]).toEqual({ permission: 'ask', denylist: merged });
       }
+      expect(plan.profile.content).not.toContain('denylist');
     }
   });
 

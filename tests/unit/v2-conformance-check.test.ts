@@ -97,13 +97,8 @@ async function proxyAwareFake(directory: string, attempt: 'experiments-on' | 'al
     "      socket.on('error', resolve);",
     '    });',
     '  }',
-    `  const { parse } = await import(${JSON.stringify(import.meta.resolve('smol-toml'))});`,
-    "  const agents = path.join(process.env.VIBE_HOME, 'agents');",
-    "  const configPath = path.join(process.env.VIBE_HOME, 'config.toml');",
-    "  const configTools = fs.existsSync(configPath) ? parse(fs.readFileSync(configPath, 'utf8')).tools : {};",
-    "  const profile = parse(fs.readFileSync(path.join(agents, fs.readdirSync(agents).find((name) => name.endsWith('.toml'))), 'utf8'));",
-    `  const scenario = JSON.parse(fs.readFileSync(${JSON.stringify(scenarioFile)}, 'utf8'));`,
-    '  scenario.effectiveConfig = { tools: Object.fromEntries(Object.entries(profile.tools).map(([tool, settings]) => [tool, { ...configTools[tool], ...settings }])) };',
+    `  const { applyVibeHome } = await import(${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, '..', 'fixtures', 'fake-vibe-home.mjs')).href)});`,
+    `  const scenario = applyVibeHome(JSON.parse(fs.readFileSync(${JSON.stringify(scenarioFile)}, 'utf8')), process.env.VIBE_HOME);`,
     "  const resolved = path.join(process.env.TMPDIR, 'scenario.json');",
     '  fs.writeFileSync(resolved, JSON.stringify(scenario));',
     "  process.argv.push('--scenario', resolved);",
@@ -438,7 +433,7 @@ describe('v2 conformance check against the scripted fake app-server', () => {
     expect(findingIds(result.report, 'warn')).toContain('network-method-inconclusive');
   }, 60_000);
 
-  it('merges repeatable --excluded-glob values into the profile denylist and reads them back', async () => {
+  it('merges repeatable --excluded-glob values into the private config denylist and reads them back', async () => {
     const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), { scenario: { name: 'conformance', harnessSelectionSource: null, runtime: { skills: BUNDLED_SKILL_NAMES.map((name) => ({ name, source: 'plugin', scope: 'builtin', registry: null })) } } });
     const globs = ['*.tfvars', 'fixtures/private/**', '*.tfvars'];
     const result = await runCheck(['--manifest', fake.manifest, '--executable', fake.appServer, '--mode', 'review', ...globs.flatMap((glob) => ['--excluded-glob', glob])]);
@@ -451,6 +446,21 @@ describe('v2 conformance check against the scripted fake app-server', () => {
     expect(at(run, 'observed.tool_policies.read_file.denylist_entries')).toBe(merged);
     expect(at(run, 'observed.tool_policies.read_file.denylist_matches_expected')).toBe(true);
     expect(at(run, 'readback.before_thinking.total')).toBe(0);
+  }, 60_000);
+
+  it('passes a bundled skill this build has not seen and records its name, and fails one from another scope', async () => {
+    const bundled = BUNDLED_SKILL_NAMES.map((name) => ({ name, source: 'plugin', scope: 'builtin', registry: null }));
+    const unseen = { name: 'vibe:release-notes', source: 'plugin', scope: 'builtin', registry: null };
+    const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), { scenario: { name: 'conformance', harnessSelectionSource: null, runtime: { skills: [...bundled, unseen] } } });
+    const result = await runCheck(['--manifest', fake.manifest, '--executable', fake.appServer, '--mode', 'review']);
+    expect(result.code, result.stderr).toBe(0);
+    expect(at((result.report.runs as Json[])[0]!, 'observed.new_bundled_skills')).toEqual(['vibe:release-notes']);
+
+    const foreign = await makeLaunchableFakeVibe(path.join(scratch, 'foreign'), { scenario: { name: 'conformance', harnessSelectionSource: null, runtime: { skills: [...bundled, { ...unseen, scope: 'project' }] } } });
+    const refused = await runCheck(['--manifest', foreign.manifest, '--executable', foreign.appServer, '--mode', 'review']);
+    expect(refused.code).not.toBe(0);
+    expect(findingIds(refused.report, 'fail')).toContain('readback-mismatch');
+    expect(at((refused.report.runs as Json[])[0]!, 'observed.new_bundled_skills')).toEqual([]);
   }, 60_000);
 
   it('rejects an unsafe --excluded-glob with exit code 2 before launching anything', async () => {

@@ -14,7 +14,7 @@ describe('preparation status', () => {
   it('reports a receipt whose saved report was deleted as stale, and a deleted receipt as missing', async () => {
     const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'preparation-status-')); roots.push(root);
     const manifest = path.join(root, 'pin-manifest.json');
-    await writeFile(manifest, JSON.stringify({ format: 1, version: '3.1.2', record_sha256: 'a'.repeat(64), files: {} }), { mode: 0o600 });
+    await writeFile(manifest, JSON.stringify({ format: 1, version: '3.1.5', record_sha256: 'a'.repeat(64), files: {} }), { mode: 0o600 });
     const config = { ...DEFAULT_CONFIG, paths: { vibePinManifest: manifest } };
     const report = Buffer.from(JSON.stringify({ fixture: true }));
     const reports = path.join(root, 'preparation-reports'); await mkdir(reports, { mode: 0o700 });
@@ -102,9 +102,9 @@ describe('preparation status', () => {
     await writeReceipt({ result: 'passed' });
     expect(await readPreparationFacts(config)).toEqual({ status: expect.objectContaining({ status: 'passed' }), changed: null, interrupted: false, checked_at: checkedAt });
 
-    await writeReceipt({ origin: 'automatic', previous_worker_version: '3.1.2' });
+    await writeReceipt({ origin: 'automatic', previous_worker_version: '3.1.5' });
     const failed = await readPreparationFacts(config);
-    expect(failed).toEqual({ status: expect.objectContaining({ status: 'failed' }), changed: null, interrupted: false, origin: 'automatic', previous_worker_version: '3.1.2', checked_at: checkedAt });
+    expect(failed).toEqual({ status: expect.objectContaining({ status: 'failed' }), changed: null, interrupted: false, origin: 'automatic', previous_worker_version: '3.1.5', checked_at: checkedAt });
     expect(failed.status).toEqual(await checkPreparation(config));
 
     await writeReceipt({ report_sha256: placeholder, origin: 'manual' });

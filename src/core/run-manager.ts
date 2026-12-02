@@ -46,7 +46,7 @@ import type { OwnerLock } from "./owner-lock.js";
 import { DispatchGrants, registrationStorageError } from "./dispatch-grants.js";
 import { bindingMismatchError, dispatchBinding, type DispatchBinding } from "./dispatch-binding.js";
 import { candidateEntrypoint, taskAuthorizeCommand } from "./dispatch-command.js";
-import { candidateIdentity, type PreparationFacts, type PreparationStatus, type SettingsChange } from "../preparation/evidence.js";
+import { candidateIdentity, type NewBundledSkills, type PreparationFacts, type PreparationStatus, type SettingsChange } from "../preparation/evidence.js";
 import { inspectPreparationLock } from "../preparation/lock.js";
 import { agyBinaryChangedWithoutVersion, decideRefresh, defaultWorkerRefreshDependencies, hasEarlierPinRecords, installIdentity, isUnsettledReadinessPinReason, pinFileLists, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, settingsChangeNote, workerDisplayName, workerUnreadableAfterRunWarning, workerUpdatedDuringRunWarning, type RefreshAction, type RefreshHold, type RefreshOutcome, type RefreshStage, type WorkerRefreshDependencies } from "../preparation/worker-refresh.js";
 import { verifyTaskInputs, taskInputManifestSchema, type TaskInputManifest } from "../preparation/task-inputs.js";
@@ -669,7 +669,7 @@ export class RunManager {
     const refreshed = refreshedFacts(facts);
     if (!refreshed) return undefined;
     const version = await this.backends.get(this.activeBackendKind)?.workerVersion?.().catch(() => null) ?? null;
-    return refreshWarning(this.activeBackendKind, refreshed.from, version, refreshed.settings);
+    return refreshWarning(this.activeBackendKind, refreshed.from, version, refreshed.settings, refreshed.skills);
   }
 
   private async refreshActionFor(backend: BackendKind, pinBlocker: SupervisorError | undefined, facts: PreparationFacts | null, workerVersion: string | null): Promise<RefreshAction> {
@@ -846,7 +846,7 @@ export class RunManager {
     const taskAuthorize = this.policy.configPath ? await taskAuthorizeCommand({ configPath: this.policy.configPath, operation: input.operation, workspace: workspace ?? input.workspace, baseRef }) : null;
     const limits = this.dispatchLimits(input.operation);
     const refreshed = refreshedFacts(facts);
-    const warnings = [...(refreshed ? [refreshWarning(this.activeBackendKind, refreshed.from, workerVersion, refreshed.settings)] : []), ...(this.bootBuild === undefined ? [UNKNOWN_BUILD_WARNING] : []), ...this.providerRefusalWarning()];
+    const warnings = [...(refreshed ? [refreshWarning(this.activeBackendKind, refreshed.from, workerVersion, refreshed.settings, refreshed.skills)] : []), ...(this.bootBuild === undefined ? [UNKNOWN_BUILD_WARNING] : []), ...this.providerRefusalWarning()];
     const body = {
       server_version: APP_VERSION,
       supervisor_runtime: { node: process.version, executable: await realpath(process.execPath), platform: process.platform, arch: process.arch },
@@ -2463,9 +2463,9 @@ function pinReasonOf(blocker: SupervisorError | undefined): string | null {
   return typeof reason === "string" ? reason : blocker.code;
 }
 
-function refreshedFacts(facts: PreparationFacts | undefined): { from: string; at: string; settings?: SettingsChange } | undefined {
+function refreshedFacts(facts: PreparationFacts | undefined): { from: string; at: string; settings?: SettingsChange; skills?: NewBundledSkills } | undefined {
   if (!facts || facts.status.status !== "passed" || facts.origin !== "automatic" || !facts.previous_worker_version || !facts.checked_at) return undefined;
-  return { from: facts.previous_worker_version, at: facts.checked_at, ...(facts.settings_change ? { settings: facts.settings_change } : {}) };
+  return { from: facts.previous_worker_version, at: facts.checked_at, ...(facts.settings_change ? { settings: facts.settings_change } : {}), ...(facts.new_bundled_skills ? { skills: facts.new_bundled_skills } : {}) };
 }
 
 function preparationBlocker(preparation: PreparationStatus | undefined): SupervisorError | undefined {

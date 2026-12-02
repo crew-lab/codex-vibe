@@ -34,3 +34,31 @@ Regression tests cover allowed catalogue entries, duplicate/unknown names,
 project/global/registry spoofing, missing provenance and an unchanged tool list.
 New installed conformance is required; do not relabel that candidate's failure as
 success.
+
+## Amendment, 2026-12-02: accepted by origin
+
+Owner-approved on 2026-12-02; implemented in 2.2.3.
+
+The fixed list of names made every preparation and run fail as soon as a Vibe
+release shipped one more bundled skill, although no skill grants a tool and the
+supervisor disables every root skill. The list is no longer a condition.
+
+A reported skill is accepted when its source is plugin, its scope is builtin, its
+registry is null, its name is a well-formed `vibe:` name and no name repeats.
+Everything else in this record stands: another prefix, a user, global, project
+or registry skill, missing provenance and a duplicate remain failures;
+`config/read.skillsCount` stays zero; no tool is added to a profile; the names
+are reported without prompt bodies.
+
+The names this build has seen are kept, and a name outside them is listed in the
+warning after an automatic refresh, beside the settings a new version added or
+removed. That warning informs; it does not block.
+
+Basis, read in the source at the Vibe tag v3.1.5 and not run: a fresh session
+takes built-in plugins only from the folder inside Vibe's installed package
+(`packaged_builtin_plugin_roots` in `vibe/app_server/_plugins.py`), which the pin
+manifest hashes, and the `vibe` namespace is reserved for the built-in scope
+(`_reserved_namespaces` in `vibe/core/plugins/_native.py`). The other route to
+that scope rebuilds a set an earlier resolve of the same server already loaded.
+If a later Vibe lets a user or project plugin carry the built-in scope, this
+amendment no longer holds and the fixed names return.

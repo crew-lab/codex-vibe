@@ -43,7 +43,6 @@ export interface VibeWireFacts {
   agentSettingKeys: { defaultAgent: string; enabledAgents: string };
   modelSettingKey: string;
   managedConfig: { route: string; baseUrlSetting: string };
-  configRead: { harnessSelectionSourceOptional: boolean };
   bundledSkills: { names: readonly string[]; provenance: WireSkillProvenance };
   historyEntryKinds: readonly string[];
   droppedCheckpointKinds: readonly string[];
@@ -80,7 +79,7 @@ export const VIBE_WIRE: VibeWireFacts = {
     { key: 'api_timeout', value: PROVIDER_WAIT_SECONDS.untilFirstOutput },
     { key: 'api_stream_idle_timeout', value: PROVIDER_WAIT_SECONDS.streamIdleBeforeRetry },
     { key: 'api_retry_max_elapsed_time', value: PROVIDER_WAIT_SECONDS.retryingFailedCall },
-    { key: 'experimental_enable_model_catalog', value: false },
+    { key: 'enable_model_catalog', value: false },
     { key: 'experimental_enable_registry_skills', value: false },
     { key: 'experiments.enable', value: false },
     { key: 'session_logging.enabled', value: false },
@@ -90,7 +89,6 @@ export const VIBE_WIRE: VibeWireFacts = {
   agentSettingKeys: { defaultAgent: 'default_agent', enabledAgents: 'enabled_agents' },
   modelSettingKey: 'active_model',
   managedConfig: { route: '/api/v1/code/managed-config', baseUrlSetting: 'vibe_base_url' },
-  configRead: { harnessSelectionSourceOptional: true },
   bundledSkills: {
     names: ['vibe:create-plugin', 'vibe:import', 'vibe:skill-creator', 'vibe:vibe', 'vibe:worktree'],
     provenance: { source: 'plugin', scope: 'builtin', registry: null }

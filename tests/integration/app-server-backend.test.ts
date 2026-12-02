@@ -383,7 +383,12 @@ describe('app-server backend: clean runs', () => {
     const denylist = workspaceDenylist(harness.workspace);
 
     expect(Object.keys(document.tools as Json).sort()).toEqual([...tools].sort());
-    for (const tool of tools) expect((document.tools as Json)[tool]).toEqual({ permission: 'ask', denylist });
+    for (const tool of tools) expect((document.tools as Json)[tool]).toEqual({ permission: 'ask' });
+    const privateConfig = path.join(harness.runDirectory, 'vibe-home', 'config.toml');
+    const privateTools = (parse(readFileSync(privateConfig, 'utf8')) as Json).tools as Json;
+    expect(Object.keys(privateTools).sort()).toEqual([...tools].sort());
+    for (const tool of tools) expect(privateTools[tool]).toEqual({ denylist });
+    expect(statSync(privateConfig).mode & 0o777).toBe(0o600);
     expect(denylist).toContain(`${harness.workspace}/.git/**`);
     expect(denylist).toContain(`${harness.workspace}/**/.env`);
     for (const name of ['child-home', 'vibe-home', 'tmp']) expect(statSync(path.join(harness.runDirectory, name)).mode & 0o777).toBe(0o700);
@@ -1154,7 +1159,7 @@ describe('app-server backend: probe and runtime check', () => {
     const harness = new Harness('allowed-call');
     const probe = await harness.backend.probe();
 
-    expect(probe).toMatchObject({ available: true, version: '3.1.2' });
+    expect(probe).toMatchObject({ available: true, version: '3.1.5' });
     expect(harness.log()).toEqual([]);
 
     const failing = new AppServerBackend(DEFAULT_CONFIG, { executable: '/x/vibe-app-server', preparation: { check: async () => ({ status: "passed" as const, candidate_sha256: null, version: "fixture", reason: "Fake ACP fixture evidence only" }) }, pin: { verify: async () => { throw new PinCheckError('file-mismatch', 'differs'); } } });
@@ -1171,11 +1176,11 @@ describe('app-server backend: probe and runtime check', () => {
       chmodSync(path.join(base, 'vibe'), 0o755);
       chmodSync(path.join(base, 'vibe-app-server'), 0o755);
       const found = await new AppServerBackend({ ...DEFAULT_CONFIG, paths: { vibe: path.join(base, 'vibe') } }).runtimeCheck();
-      expect(found).toMatchObject({ executable_found: true, resolved_executable: path.join(base, 'vibe-app-server'), pinned_version: null, minimum_version: '3.1.2', version_verified: false });
+      expect(found).toMatchObject({ executable_found: true, resolved_executable: path.join(base, 'vibe-app-server'), pinned_version: null, minimum_version: '3.1.5', version_verified: false });
       const manifest = path.join(base, 'pin-manifest.json');
-      writeFileSync(manifest, JSON.stringify({ format: 1, version: '3.1.4', record_sha256: 'a'.repeat(64), files: {} }), { mode: 0o600 });
+      writeFileSync(manifest, JSON.stringify({ format: 1, version: '3.1.7', record_sha256: 'a'.repeat(64), files: {} }), { mode: 0o600 });
       const pinned = await new AppServerBackend({ ...DEFAULT_CONFIG, paths: { vibe: path.join(base, 'vibe'), vibePinManifest: manifest } }).runtimeCheck();
-      expect(pinned).toMatchObject({ pinned_version: '3.1.4', minimum_version: '3.1.2' });
+      expect(pinned).toMatchObject({ pinned_version: '3.1.7', minimum_version: '3.1.5' });
       rmSync(path.join(base, 'vibe-app-server'));
       const missing = await new AppServerBackend({ ...DEFAULT_CONFIG, paths: { vibe: path.join(base, 'vibe') } }).runtimeCheck();
       expect(missing).toMatchObject({ executable_found: false, resolved_executable: null });
@@ -1715,6 +1720,19 @@ describe('app-server backend: per-workspace exclusions', () => {
     expect(written).toContain(`${harness.base}/workspace/fixtures/private/**`);
   });
 
+  it('writes the excluded globs into the denylist of the private Vibe config and not into the agent profile', async () => {
+    const harness = new Harness('hold', { mode: 'edit', excludedGlobs });
+    const started = await harness.start();
+    const vibeHome = path.join(harness.runDirectory, 'vibe-home');
+    const privateTools = (parse(readFileSync(path.join(vibeHome, 'config.toml'), 'utf8')) as Json).tools as Record<string, Json>;
+    const expected = workspaceDenylist(harness.workspace, denylistAnchors([{ root: harness.workspace, globs: excludedGlobs }], harness.workspace, harness.workspace));
+    expect(expected).toContain(`${harness.workspace}/**/*.tfvars`);
+    for (const tool of ['read_file', 'write_file', 'edit']) expect(privateTools[tool]).toEqual({ denylist: expected });
+    expect(readFileSync(path.join(vibeHome, 'agents', 'supervisor-edit.toml'), 'utf8')).not.toContain('denylist');
+    await harness.backend.close(started.handle);
+    harness.expectCleanedUp();
+  });
+
   it('approves the same reads when the root has no exclusions', async () => {
     const harness = new Harness('excluded-read', { workspaceFiles });
     const terminal = await harness.run();
@@ -1746,7 +1764,7 @@ describe('app-server backend: per-workspace exclusions', () => {
 });
 
 describe('app-server backend: pin identity and approval ledger', () => {
-  const identity: PinIdentity = { vibeVersion: '3.1.2', manifestSha256: 'a1'.repeat(32), recordSha256: 'b2'.repeat(32) };
+  const identity: PinIdentity = { vibeVersion: '3.1.5', manifestSha256: 'a1'.repeat(32), recordSha256: 'b2'.repeat(32) };
 
   it('reports the verified pin identity in the first running update only', async () => {
     const harness = new Harness('allowed-call', { options: { pin: { verify: async () => ({ ...identity }) } } });
@@ -1757,7 +1775,7 @@ describe('app-server backend: pin identity and approval ledger', () => {
     expect(terminal.state).toBe('completed');
   });
 
-  it.each(['3.1.3', '3.1.4', '3.10.0', '4.0.0'])('runs compatible %s using its actual identity and current edit wire name', async (version) => {
+  it.each(['3.1.6', '3.1.7', '3.10.0', '4.0.0'])('runs compatible %s using its actual identity and current edit wire name', async (version) => {
     const harness = new Harness({
       name: 'compatible-installed-version', serverVersion: version, harnessSelectionSource: null,
       steps: [
@@ -1775,7 +1793,7 @@ describe('app-server backend: pin identity and approval ledger', () => {
   });
 
   it('rejects startup identity drift even when both versions exceed the minimum', async () => {
-    const harness = new Harness({ name: 'version-drift', serverVersion: '3.1.4', steps: [] }, { options: { pin: { verify: async () => ({ ...identity, vibeVersion: '3.1.3' }) } } });
+    const harness = new Harness({ name: 'version-drift', serverVersion: '3.1.7', steps: [] }, { options: { pin: { verify: async () => ({ ...identity, vibeVersion: '3.1.6' }) } } });
     expect(await rejection(harness.start())).toMatchObject({ code: 'VSUP_VIBE_VERSION_UNSUPPORTED' });
     expect(harness.frames('turn/start')).toHaveLength(0);
     harness.expectCleanedUp();

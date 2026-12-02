@@ -103,7 +103,7 @@ async function expectReason(promise: Promise<unknown>, reason: PinFailureReason)
 }
 
 describe('environment location', () => {
-  it.each(['3.1.3', '3.1.4', '3.10.0', '4.0.0'])('discovers supported installed version %s without an exact selector', async (version) => {
+  it.each(['3.1.6', '3.1.7', '3.10.0', '4.0.0'])('discovers supported installed version %s without an exact selector', async (version) => {
     const env = await makeEnvironment({ version });
     expect((await locateEnvironment(env.script)).version).toBe(version);
     const manifest = await generatePinManifest({ executable: env.script });
@@ -112,14 +112,14 @@ describe('environment location', () => {
   });
 
   it('treats the configured version as a floor while keeping manifests exact', async () => {
-    const env = await makeEnvironment({ version: '3.1.4' });
-    expect((await locateEnvironment(env.script, '3.1.3')).version).toBe('3.1.4');
-    await expectReason(locateEnvironment(env.script, '3.1.5'), 'version-mismatch');
+    const env = await makeEnvironment({ version: '3.1.7' });
+    expect((await locateEnvironment(env.script, '3.1.6')).version).toBe('3.1.7');
+    await expectReason(locateEnvironment(env.script, '3.1.8'), 'version-mismatch');
     const manifest = await generatePinManifest({ executable: env.script });
-    await expectReason(verifyPinnedInstall({ executable: env.script, manifest: { ...manifest, version: '3.1.3' } }), 'manifest-version-mismatch');
+    await expectReason(verifyPinnedInstall({ executable: env.script, manifest: { ...manifest, version: '3.1.6' } }), 'manifest-version-mismatch');
   });
 
-  it.each(['2.26.1', '3.1.1', '3.1.4rc1', '03.0.4'])('rejects unsupported or nonstable version %s', async (version) => {
+  it.each(['2.26.1', '3.1.1', '3.1.4', '3.1.7rc1', '03.0.4'])('rejects unsupported or nonstable version %s', async (version) => {
     const env = await makeEnvironment({ version });
     await expectReason(locateEnvironment(env.script), 'version-mismatch');
   });
@@ -175,7 +175,7 @@ describe('environment location', () => {
 
   it('requires exactly one dist-info', async () => {
     const env = await makeEnvironment();
-    await expectReason(locateEnvironment(env.script, '3.1.3'), 'version-mismatch');
+    await expectReason(locateEnvironment(env.script, '3.1.6'), 'version-mismatch');
     await put(path.join(env.site, 'mistral_vibe-2.26.0.dist-info', 'METADATA'), 'Version: 2.26.0\n');
     await expectReason(locateEnvironment(env.script), 'dist-info-ambiguous');
     await rm(env.site, { recursive: true });
@@ -474,10 +474,10 @@ describe('manifest generation', () => {
     expect((await generatePinManifest({ executable: env.shim })).files['_native.so']).toBeDefined();
   });
 
-  it('generates for a downgrade from 3.1.4 to 3.1.3', async () => {
-    const newer = await makeEnvironment({ version: '3.1.4', name: 'newer' });
-    expect((await generatePinManifest({ executable: newer.shim, requireRecordHashes: true })).version).toBe('3.1.4');
-    const older = await makeEnvironment({ version: '3.1.3', name: 'older' });
-    expect((await generatePinManifest({ executable: older.shim, requireRecordHashes: true })).version).toBe('3.1.3');
+  it('generates for a downgrade from 3.1.7 to 3.1.6', async () => {
+    const newer = await makeEnvironment({ version: '3.1.7', name: 'newer' });
+    expect((await generatePinManifest({ executable: newer.shim, requireRecordHashes: true })).version).toBe('3.1.7');
+    const older = await makeEnvironment({ version: '3.1.6', name: 'older' });
+    expect((await generatePinManifest({ executable: older.shim, requireRecordHashes: true })).version).toBe('3.1.6');
   });
 });

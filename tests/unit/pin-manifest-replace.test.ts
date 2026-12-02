@@ -73,75 +73,75 @@ describe('replacePinManifest', () => {
 
   it('writes a first manifest without history', async () => {
     const target = path.join(scratch, 'pin.json');
-    expect(await replacePinManifest(target, manifestFor('3.1.4'))).toEqual({ previousVersion: null, historyPath: null });
-    expect(await readFile(target, 'utf8')).toBe(serializePinManifest(manifestFor('3.1.4')));
+    expect(await replacePinManifest(target, manifestFor('3.1.7'))).toEqual({ previousVersion: null, historyPath: null });
+    expect(await readFile(target, 'utf8')).toBe(serializePinManifest(manifestFor('3.1.7')));
     await expect(readdir(historyDirectory())).rejects.toThrow();
   });
 
   it('keeps the newest three history files and preserves the previous bytes exactly', async () => {
     const target = path.join(scratch, 'pin.json');
-    const versions = ['3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6'];
+    const versions = ['3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'];
     const stamps = ['2026-11-18T10:15:00Z', '2026-11-18T10:16:00Z', '2026-11-18T10:17:00Z', '2026-11-18T10:18:00Z'];
     await replacePinManifest(target, manifestFor(versions[0] as string));
     const results = [];
     for (const [index, stamp] of stamps.entries()) results.push(await replacePinManifest(target, manifestFor(versions[index + 1] as string), clock(stamp)));
-    expect(results[0]).toEqual({ previousVersion: '3.1.2', historyPath: path.join(historyDirectory(), 'pin-3.1.2-20261118T101500Z.json') });
+    expect(results[0]).toEqual({ previousVersion: '3.1.5', historyPath: path.join(historyDirectory(), 'pin-3.1.5-20261118T101500Z.json') });
     expect((await readdir(historyDirectory())).sort()).toEqual([
-      'pin-3.1.3-20261118T101600Z.json',
-      'pin-3.1.4-20261118T101700Z.json',
-      'pin-3.1.5-20261118T101800Z.json',
+      'pin-3.1.6-20261118T101600Z.json',
+      'pin-3.1.7-20261118T101700Z.json',
+      'pin-3.1.8-20261118T101800Z.json',
     ]);
-    expect(await readFile(path.join(historyDirectory(), 'pin-3.1.5-20261118T101800Z.json'), 'utf8')).toBe(serializePinManifest(manifestFor('3.1.5')));
+    expect(await readFile(path.join(historyDirectory(), 'pin-3.1.8-20261118T101800Z.json'), 'utf8')).toBe(serializePinManifest(manifestFor('3.1.8')));
     expect((await lstat(historyDirectory())).mode & 0o7777).toBe(0o700);
-    expect((await lstat(path.join(historyDirectory(), 'pin-3.1.3-20261118T101600Z.json'))).mode & 0o7777).toBe(0o600);
-    expect(await readFile(target, 'utf8')).toBe(serializePinManifest(manifestFor('3.1.6')));
+    expect((await lstat(path.join(historyDirectory(), 'pin-3.1.6-20261118T101600Z.json'))).mode & 0o7777).toBe(0o600);
+    expect(await readFile(target, 'utf8')).toBe(serializePinManifest(manifestFor('3.1.9')));
   });
 
   it('archives only a manifest that differs, so re-pinning the same install keeps the older versions', async () => {
     const target = path.join(scratch, 'pin.json');
-    await replacePinManifest(target, manifestFor('3.1.2'));
-    expect((await replacePinManifest(target, manifestFor('3.1.3'), clock('2026-11-18T10:15:00Z'))).historyPath).toBe(path.join(historyDirectory(), 'pin-3.1.2-20261118T101500Z.json'));
-    for (const minute of ['16', '17', '18', '19']) expect(await replacePinManifest(target, manifestFor('3.1.3'), clock(`2026-11-18T10:${minute}:00Z`))).toEqual({ previousVersion: '3.1.3', historyPath: null });
-    expect(await readdir(historyDirectory())).toEqual(['pin-3.1.2-20261118T101500Z.json']);
+    await replacePinManifest(target, manifestFor('3.1.5'));
+    expect((await replacePinManifest(target, manifestFor('3.1.6'), clock('2026-11-18T10:15:00Z'))).historyPath).toBe(path.join(historyDirectory(), 'pin-3.1.5-20261118T101500Z.json'));
+    for (const minute of ['16', '17', '18', '19']) expect(await replacePinManifest(target, manifestFor('3.1.6'), clock(`2026-11-18T10:${minute}:00Z`))).toEqual({ previousVersion: '3.1.6', historyPath: null });
+    expect(await readdir(historyDirectory())).toEqual(['pin-3.1.5-20261118T101500Z.json']);
   });
 
   it('never prunes the file it just archived, even when the clock went backwards', async () => {
     const target = path.join(scratch, 'pin.json');
-    await replacePinManifest(target, manifestFor('3.1.2'));
-    for (const [index, minute] of ['15', '16', '17'].entries()) await replacePinManifest(target, manifestFor(`3.1.${index + 3}`), clock(`2026-11-18T10:${minute}:00Z`));
-    const result = await replacePinManifest(target, manifestFor('3.1.9'), clock('2026-11-18T09:00:00Z'));
+    await replacePinManifest(target, manifestFor('3.1.5'));
+    for (const [index, minute] of ['15', '16', '17'].entries()) await replacePinManifest(target, manifestFor(`3.1.${index + 6}`), clock(`2026-11-18T10:${minute}:00Z`));
+    const result = await replacePinManifest(target, manifestFor('3.1.12'), clock('2026-11-18T09:00:00Z'));
     const names = await readdir(historyDirectory());
     expect(names).toHaveLength(3);
     expect(names).toContain(path.basename(result.historyPath as string));
-    expect(await readFile(result.historyPath as string, 'utf8')).toBe(serializePinManifest(manifestFor('3.1.5')));
+    expect(await readFile(result.historyPath as string, 'utf8')).toBe(serializePinManifest(manifestFor('3.1.8')));
   });
 
   it('adds a suffix instead of overwriting a history file with the same name', async () => {
     const target = path.join(scratch, 'pin.json');
-    await replacePinManifest(target, manifestFor('3.1.2'));
-    await replacePinManifest(target, manifestFor('3.1.3'), clock('2026-11-18T10:15:00Z'));
-    await writeFile(target, serializePinManifest(manifestFor('3.1.2')), { mode: 0o600 });
-    const second = await replacePinManifest(target, manifestFor('3.1.4'), clock('2026-11-18T10:15:00Z'));
-    expect(second.historyPath).toBe(path.join(historyDirectory(), 'pin-3.1.2-20261118T101500Z-1.json'));
-    expect(await readFile(path.join(historyDirectory(), 'pin-3.1.2-20261118T101500Z.json'), 'utf8')).toBe(serializePinManifest(manifestFor('3.1.2')));
+    await replacePinManifest(target, manifestFor('3.1.5'));
+    await replacePinManifest(target, manifestFor('3.1.6'), clock('2026-11-18T10:15:00Z'));
+    await writeFile(target, serializePinManifest(manifestFor('3.1.5')), { mode: 0o600 });
+    const second = await replacePinManifest(target, manifestFor('3.1.7'), clock('2026-11-18T10:15:00Z'));
+    expect(second.historyPath).toBe(path.join(historyDirectory(), 'pin-3.1.5-20261118T101500Z-1.json'));
+    expect(await readFile(path.join(historyDirectory(), 'pin-3.1.5-20261118T101500Z.json'), 'utf8')).toBe(serializePinManifest(manifestFor('3.1.5')));
   });
 
   it('keeps separate histories for two manifests in one directory', async () => {
     const first = path.join(scratch, 'pin.json');
     const second = path.join(scratch, 'pin-manifest.json');
-    await replacePinManifest(first, manifestFor('3.1.2'));
-    await replacePinManifest(second, manifestFor('3.1.2'));
-    await replacePinManifest(first, manifestFor('3.1.3'), clock('2026-11-18T10:00:00Z'));
-    for (const [index, minute] of ['15', '16', '17', '18'].entries()) await replacePinManifest(second, manifestFor(`3.1.${index + 3}`), clock(`2026-11-18T10:${minute}:00Z`));
+    await replacePinManifest(first, manifestFor('3.1.5'));
+    await replacePinManifest(second, manifestFor('3.1.5'));
+    await replacePinManifest(first, manifestFor('3.1.6'), clock('2026-11-18T10:00:00Z'));
+    for (const [index, minute] of ['15', '16', '17', '18'].entries()) await replacePinManifest(second, manifestFor(`3.1.${index + 6}`), clock(`2026-11-18T10:${minute}:00Z`));
     const names = await readdir(historyDirectory());
-    expect(names).toContain('pin-3.1.2-20261118T100000Z.json');
+    expect(names).toContain('pin-3.1.5-20261118T100000Z.json');
     expect(names.filter((name) => name.startsWith('pin-manifest-'))).toHaveLength(3);
   });
 
   it('archives an invalid previous file under unknown', async () => {
     const target = path.join(scratch, 'pin.json');
     await writeFile(target, 'not json {', { mode: 0o600 });
-    const result = await replacePinManifest(target, manifestFor('3.1.4'), clock('2026-11-18T10:15:00Z'));
+    const result = await replacePinManifest(target, manifestFor('3.1.7'), clock('2026-11-18T10:15:00Z'));
     expect(result.previousVersion).toBeNull();
     expect(result.historyPath).toBe(path.join(historyDirectory(), 'pin-unknown-20261118T101500Z.json'));
     expect(await readFile(result.historyPath as string, 'utf8')).toBe('not json {');

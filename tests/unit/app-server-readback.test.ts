@@ -1,8 +1,9 @@
-import { BUNDLED_SKILL_NAMES } from '../../src/backends/app-server/bundled-skills.js';
+import { BUNDLED_SKILL_NAMES, unseenBundledSkills } from '../../src/backends/app-server/bundled-skills.js';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { stringify } from 'smol-toml';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CLIENT_ENTRYPOINT,
@@ -28,6 +29,7 @@ import {
   type ReadbackObservation
 } from '../../src/backends/app-server/readback.js';
 import { buildSessionConfig, buildThinkingWrite, writeSessionFiles, type SessionConfigPlan } from '../../src/backends/app-server/session-config.js';
+import { applyVibeHome } from '../fixtures/fake-vibe-home.mjs';
 
 type Json = Record<string, unknown>;
 
@@ -160,24 +162,33 @@ describe('compareReadback on unit inputs', () => {
     }
   });
 
-  it('permits only the pinned bundled plugin catalogue, never user/project/registry lookalikes', () => {
+  it('permits bundled skills by their built-in origin, never user/project/registry lookalikes', () => {
     const wire = cleanWire(plan.expectation, 'off');
     const runtime = (wire.runtime as Json).runtime as Json;
     const skills = BUNDLED_SKILL_NAMES.map((name) => ({ name, source: 'plugin', scope: 'builtin', registry: null }));
-    runtime.skills = skills;
+    const unseen = { name: 'vibe:release-notes-2', source: 'plugin', scope: 'builtin', registry: null };
+    runtime.skills = [...skills, unseen];
     expect(compareReadback(plan.expectation, observe(wire), { checkThinking: true })).toEqual([]);
+    expect(unseenBundledSkills(runtime.skills as unknown[])).toEqual(['vibe:release-notes-2']);
     for (const bad of [
-      { ...skills[0], scope: 'project' }, { ...skills[0], scope: 'global' },
-      { ...skills[0], source: 'local' }, { ...skills[0], source: 'registry' },
-      { ...skills[0], registry: { skillId: 'foreign' } },
-      { ...skills[0], name: 'vibe:unknown' }, { name: skills[0]!.name },
-      null, 'vibe:vibe'
+      { ...unseen, scope: 'project' }, { ...unseen, scope: 'global' }, { ...unseen, scope: undefined },
+      { ...unseen, source: 'local' }, { ...unseen, source: 'registry' }, { ...unseen, source: undefined },
+      { ...unseen, registry: { skillId: 'foreign' } }, { name: unseen.name, source: 'plugin', scope: 'builtin' },
+      { ...skills[0], scope: 'project' }, { ...skills[0], registry: { skillId: 'foreign' } },
+      { ...unseen, name: 'team:worktree' }, { ...unseen, name: 'worktree' }, { ...unseen, name: 'vibe:' },
+      { ...unseen, name: 'vibe:Worktree' }, { ...unseen, name: 'vibe:work_tree' }, { ...unseen, name: 'vibe:-worktree' },
+      { ...unseen, name: 'vibe:work--tree' }, { ...unseen, name: 'vibe:a/b' }, { ...unseen, name: ' vibe:worktree' },
+      { ...unseen, name: `vibe:${'a'.repeat(60)}` }, { ...unseen, name: 7 },
+      { name: skills[0]!.name }, null, 'vibe:vibe'
     ]) {
       runtime.skills = [bad];
+      expect(paths(compareReadback(plan.expectation, observe(wire), { checkThinking: true })), JSON.stringify(bad)).toContain('runtime.skills');
+      expect(unseenBundledSkills(runtime.skills as unknown[])).toEqual([]);
+    }
+    for (const duplicated of [[skills[0], skills[0]], [unseen, unseen]]) {
+      runtime.skills = duplicated;
       expect(paths(compareReadback(plan.expectation, observe(wire), { checkThinking: true }))).toContain('runtime.skills');
     }
-    runtime.skills = [skills[0], skills[0]];
-    expect(paths(compareReadback(plan.expectation, observe(wire), { checkThinking: true }))).toContain('runtime.skills');
   });
 
   it('accepts an empty allowlist on a profile tool and extra agent fields', () => {
@@ -362,12 +373,14 @@ afterEach(async () => {
 
 async function scenarioFile(patch: Json): Promise<string> {
   const file = path.join(temporary, `scenario-${Math.random().toString(36).slice(2)}.json`);
-  await writeFile(file, JSON.stringify({ name: 'readback', effectiveConfig: { tools: sessionPlan.profile.document.tools }, ...patch }));
+  const fromVibeHome = applyVibeHome({ name: 'readback' }, sessionPlan.directories.vibeHome) as Json;
+  const runtime = { ...(fromVibeHome.runtime as Json | undefined), ...(patch.runtime as Json | undefined) };
+  await writeFile(file, JSON.stringify({ ...fromVibeHome, ...patch, effectiveConfig: { ...(fromVibeHome.effectiveConfig as Json), ...(patch.effectiveConfig as Json | undefined) }, runtime }));
   return file;
 }
 
-async function readBack(patch: Json, options: { applyEnvironment?: boolean; thinkingOff?: boolean } = {}): Promise<{ first: ReadbackMismatch[]; second: ReadbackMismatch[] | null }> {
-  const env = options.applyEnvironment === false ? { HOME: temporary, TMPDIR: sessionPlan.directories.tmp } : sessionPlan.environment;
+async function readBack(patch: Json, options: { applyEnvironment?: boolean; thinkingOff?: boolean; environment?: Record<string, string> } = {}): Promise<{ first: ReadbackMismatch[]; second: ReadbackMismatch[] | null }> {
+  const env = options.applyEnvironment === false ? { HOME: temporary, TMPDIR: sessionPlan.directories.tmp } : options.environment ?? sessionPlan.environment;
   const client = new FixtureClient(await scenarioFile(patch), env);
   clients.push(client);
   const request = buildSessionStart(sessionPlan.agentConfig);
@@ -416,6 +429,29 @@ describe('compareReadback against the fake vibe-app-server', () => {
     expect(paths(first)).toEqual(['config.tools.read_file.permission', 'config.tools.read_file.denylist', 'config.tools.write_file.permission', 'config.tools.write_file.denylist', 'config.tools.edit.permission', 'config.tools.edit.denylist']);
   });
 
+  it('fails the layout that puts the denylist in the agent profile', async () => {
+    const tools = sessionPlan.profile.document.tools;
+    const denylist = sessionPlan.expectation.toolPolicies.edit?.denylist ?? [];
+    await writeFile(sessionPlan.profile.file, stringify({ ...sessionPlan.profile.document, tools: Object.fromEntries(Object.keys(tools).map((tool) => [tool, { permission: 'ask', denylist }])) }));
+    await rm(path.join(sessionPlan.directories.vibeHome, 'config.toml'));
+    const { first } = await readBack({});
+    expect(paths(first)).toEqual(['runtime.issues', 'config.tools.read_file.denylist', 'config.tools.write_file.denylist', 'config.tools.edit.denylist']);
+  });
+
+  it('fails the model-catalog setting under its pre-3.1.5 name', async () => {
+    const environment = Object.fromEntries(Object.entries(sessionPlan.environment).map(([name, value]) => [name === 'VIBE_ENABLE_MODEL_CATALOG' ? 'VIBE_EXPERIMENTAL_ENABLE_MODEL_CATALOG' : name, value]));
+    const { first } = await readBack({}, { environment });
+    expect(paths(first)).toEqual(['config.enable_model_catalog']);
+  });
+
+  it('reads back the excluded globs from the private config denylist', async () => {
+    sessionPlan = buildSessionConfig({ mode: 'edit', workspace, runDirectory, maxTurns: 7, excludedGlobs: ['*.tfvars'] });
+    await writeSessionFiles(sessionPlan);
+    expect(sessionPlan.expectation.toolPolicies.edit?.denylist).toEqual(expect.arrayContaining(['/srv/work/space/*.tfvars', '/srv/work/space/**/*.tfvars']));
+    const { first } = await readBack({});
+    expect(first).toEqual([]);
+  });
+
   it('fails on a wrong active agent, MCP discovery errors, and start-time callbacks, children and background processes', async () => {
     const { first } = await readBack({
       runtime: {
@@ -430,7 +466,7 @@ describe('compareReadback against the fake vibe-app-server', () => {
   });
 
   it('fails when the default agent and agent roster are not applied', async () => {
-    const { first } = await readBack({ effectiveConfig: { tools: sessionPlan.profile.document.tools, default_agent: 'accept-edits', enabled_agents: [] } });
+    const { first } = await readBack({ effectiveConfig: { default_agent: 'accept-edits', enabled_agents: [] } });
     expect(paths(first)).toEqual(['config.default_agent', 'config.enabled_agents']);
   });
 

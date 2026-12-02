@@ -1,7 +1,5 @@
 import path from 'node:path';
 import { z } from 'zod';
-import { SUPPORTED_VIBE } from './supported-vibe.js';
-import { wireFactsFor } from './vibe-wire.js';
 
 export const CLIENT_ENTRYPOINT = 'programmatic';
 export const MAX_PAGE_LIMIT = 500;
@@ -642,21 +640,14 @@ export function parseConfigEffectiveReadResult(value: unknown): { config: Record
   return parseWith(z.object({ config: plainRecord }), value, 'config/effective/read result');
 }
 
-export interface ConfigReadOptions {
-  vibeVersion?: string;
-}
-
 export interface ConfigReadResult {
   harnessSelectionSource: string | null;
   hooksCount: number | null;
   skillsCount: number | null;
 }
 
-export function parseConfigReadResult(value: unknown, options?: ConfigReadOptions | string): ConfigReadResult {
-  const version = (typeof options === 'string' ? options : options?.vibeVersion) ?? SUPPORTED_VIBE;
-  const harnessSelectionSourceOptional = wireFactsFor(version)?.configRead.harnessSelectionSourceOptional ?? false;
-  const harnessSchema = harnessSelectionSourceOptional ? z.string().nullable().optional() : z.string().nullable();
-  const raw = parseWith(z.object({ harnessSelectionSource: harnessSchema, hooksCount: nonNegativeInt.nullish(), skillsCount: nonNegativeInt.nullish() }), value, 'config/read result');
+export function parseConfigReadResult(value: unknown): ConfigReadResult {
+  const raw = parseWith(z.object({ harnessSelectionSource: z.string().nullable().optional(), hooksCount: nonNegativeInt.nullish(), skillsCount: nonNegativeInt.nullish() }), value, 'config/read result');
   return { harnessSelectionSource: raw.harnessSelectionSource ?? null, hooksCount: raw.hooksCount ?? null, skillsCount: raw.skillsCount ?? null };
 }
 

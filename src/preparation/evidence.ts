@@ -9,6 +9,7 @@ import { resolveExecutableFile } from '../security/executable.js';
 import { readOwnedFile } from '../reporting/private-files.js';
 import { APP_VERSION } from '../version.js';
 import { bootBoundSettings } from '../config/policy.js';
+import { BUNDLED_SKILL_NAME, MAX_BUNDLED_SKILL_NAME_CHARS, isBundledSkillName } from '../backends/app-server/bundled-skills.js';
 
 export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export interface PreparationStatus { status: 'passed' | 'failed' | 'missing' | 'stale'; candidate_sha256: string | null; version: string; reason: string }
@@ -25,7 +26,9 @@ const MAX_SETTING_NAME_CHARS = 64;
 const settingNamesSchema = z.object({ names: z.array(z.string().min(1).max(MAX_SETTING_NAME_CHARS)).min(1).max(MAX_SETTING_NAMES), total: z.number().int().positive() }).strict();
 const settingsChangeSchema = z.object({ added: settingNamesSchema.optional(), removed: settingNamesSchema.optional() }).strict();
 export type SettingsChange = z.infer<typeof settingsChangeSchema>;
-const receiptSchema = z.object({ schema_version: z.literal(1), result: z.enum(['passed','failed']), identity: z.string().regex(/^[a-f0-9]{64}$/), checked_at: z.string().datetime(), report_sha256: z.string().regex(/^[a-f0-9]{64}$/), components: componentsSchema.optional(), origin: z.enum(['manual','automatic']).optional(), kit: z.enum(['packaged','verified']).optional(), previous_worker_version: z.string().min(1).max(64).optional(), worker_version: z.string().min(1).max(64).optional(), baseline_report_sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(), settings_change: settingsChangeSchema.optional() }).strict();
+const newBundledSkillsSchema = z.object({ names: z.array(z.string().max(MAX_BUNDLED_SKILL_NAME_CHARS).regex(BUNDLED_SKILL_NAME)).min(1).max(MAX_SETTING_NAMES), total: z.number().int().positive() }).strict();
+export type NewBundledSkills = z.infer<typeof newBundledSkillsSchema>;
+const receiptSchema = z.object({ schema_version: z.literal(1), result: z.enum(['passed','failed']), identity: z.string().regex(/^[a-f0-9]{64}$/), checked_at: z.string().datetime(), report_sha256: z.string().regex(/^[a-f0-9]{64}$/), components: componentsSchema.optional(), origin: z.enum(['manual','automatic']).optional(), kit: z.enum(['packaged','verified']).optional(), previous_worker_version: z.string().min(1).max(64).optional(), worker_version: z.string().min(1).max(64).optional(), baseline_report_sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(), settings_change: settingsChangeSchema.optional(), new_bundled_skills: newBundledSkillsSchema.optional() }).strict();
 type PreparationReceipt = z.infer<typeof receiptSchema>;
 export interface PreparationProvenance { origin?: PreparationOrigin | undefined; kit?: PreparationKit | undefined; previousWorkerVersion?: string | undefined; workerVersion?: string | undefined }
 export function receiptProvenance(provenance: PreparationProvenance): Pick<PreparationReceipt, 'origin' | 'kit' | 'previous_worker_version' | 'worker_version'> {
@@ -41,6 +44,7 @@ export interface PreparationFacts {
   worker_version?: string;
   checked_at?: string;
   settings_change?: SettingsChange;
+  new_bundled_skills?: NewBundledSkills;
 }
 export interface SettingsBaseline { reportSha256: string; keys: string[] }
 export function effectiveTopLevelKeys(report: unknown): string[] | null {
@@ -56,6 +60,19 @@ export function effectiveTopLevelKeys(report: unknown): string[] | null {
     for (const key of listed) if (typeof key === 'string' && key.length > 0) keys.add(key);
   }
   return observed ? [...keys].sort() : null;
+}
+export function newBundledSkills(report: unknown): NewBundledSkills | undefined {
+  const runs = (report as { runs?: unknown } | null)?.runs;
+  if (!Array.isArray(runs)) return undefined;
+  const names = new Set<string>();
+  for (const run of runs) {
+    const item = run as { role?: unknown; observed?: { new_bundled_skills?: unknown } | null } | null;
+    const listed = item?.role === 'subject' ? item.observed?.new_bundled_skills : undefined;
+    if (Array.isArray(listed)) for (const name of listed) if (isBundledSkillName(name)) names.add(name);
+  }
+  if (names.size === 0) return undefined;
+  const sorted = [...names].sort();
+  return newBundledSkillsSchema.parse({ names: sorted.slice(0, MAX_SETTING_NAMES), total: sorted.length });
 }
 function settingNames(keys: readonly string[]): SettingsChange['added'] {
   if (keys.length === 0) return undefined;
@@ -157,8 +174,8 @@ function isIncompleteReport(bytes: Buffer): boolean {
   try { return (JSON.parse(bytes.toString('utf8')) as { result?: unknown } | null)?.result === 'incomplete'; }
   catch { return false; }
 }
-function receiptFacts(receipt: PreparationReceipt): Pick<PreparationFacts, 'origin' | 'kit' | 'previous_worker_version' | 'worker_version' | 'checked_at' | 'settings_change'> {
-  return { ...(receipt.origin ? { origin: receipt.origin } : {}), ...(receipt.kit ? { kit: receipt.kit } : {}), ...(receipt.previous_worker_version ? { previous_worker_version: receipt.previous_worker_version } : {}), ...(receipt.worker_version ? { worker_version: receipt.worker_version } : {}), checked_at: receipt.checked_at, ...(receipt.settings_change ? { settings_change: receipt.settings_change } : {}) };
+function receiptFacts(receipt: PreparationReceipt): Pick<PreparationFacts, 'origin' | 'kit' | 'previous_worker_version' | 'worker_version' | 'checked_at' | 'settings_change' | 'new_bundled_skills'> {
+  return { ...(receipt.origin ? { origin: receipt.origin } : {}), ...(receipt.kit ? { kit: receipt.kit } : {}), ...(receipt.previous_worker_version ? { previous_worker_version: receipt.previous_worker_version } : {}), ...(receipt.worker_version ? { worker_version: receipt.worker_version } : {}), checked_at: receipt.checked_at, ...(receipt.settings_change ? { settings_change: receipt.settings_change } : {}), ...(receipt.new_bundled_skills ? { new_bundled_skills: receipt.new_bundled_skills } : {}) };
 }
 export async function readPreparationFacts(config: SupervisorConfig, dataDirOverride?: string): Promise<PreparationFacts> {
   let candidate: string | null = null;

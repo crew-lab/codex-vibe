@@ -299,23 +299,18 @@ describe('response parsers', () => {
     expect(parseConfigReadResult({ config: {}, hooksCount: 0, skillsCount: 0 })).toEqual({ harnessSelectionSource: null, hooksCount: 0, skillsCount: 0 });
     expect(parseConfigReadResult({ hooksCount: 0 })).toEqual({ harnessSelectionSource: null, hooksCount: 0, skillsCount: null });
     expect(parseConfigReadResult({ harnessSelectionSource: null, hooksCount: 0, skillsCount: 0 })).toEqual({ harnessSelectionSource: null, hooksCount: 0, skillsCount: 0 });
-    expect(parseConfigReadResult({ harnessSelectionSource: 'default', hooksCount: 0, skillsCount: 0 }, { vibeVersion: '2.26.1' })).toEqual({ harnessSelectionSource: 'default', hooksCount: 0, skillsCount: 0 });
+    expect(parseConfigReadResult({ harnessSelectionSource: 'default', hooksCount: 0, skillsCount: 0 })).toEqual({ harnessSelectionSource: 'default', hooksCount: 0, skillsCount: 0 });
     expectParseError(() => parseConfigReadResult({ harnessSelectionSource: 1 }), 'harnessSelectionSource');
     expectParseError(() => parseConfigReadResult({ hooksCount: -1 }), 'hooksCount');
-    expectParseError(() => parseConfigReadResult({}, { vibeVersion: '2.26.1' }), 'harnessSelectionSource');
     expectParseError(() => parseConfigReadResult({ harnessSelectionSource: 'default', hooksCount: -1 }), 'hooksCount');
     expectParseError(() => parseConfigReadResult({ harnessSelectionSource: 'default', skillsCount: -1 }), 'skillsCount');
     expectParseError(() => parseConfigReadResult({ harnessSelectionSource: 'default', hooksCount: 'none' }), 'hooksCount');
     expect(parseConfigReadResult({})).toEqual({ harnessSelectionSource: null, hooksCount: null, skillsCount: null });
-    expect(parseConfigReadResult({}, { vibeVersion: '3.1.2' })).toEqual({ harnessSelectionSource: null, hooksCount: null, skillsCount: null });
-    expect(parseConfigReadResult({ harnessSelectionSource: undefined }, { vibeVersion: '3.1.2' })).toEqual({ harnessSelectionSource: null, hooksCount: null, skillsCount: null });
-    expect(parseConfigReadResult({ harnessSelectionSource: null, hooksCount: 0, skillsCount: 0 }, { vibeVersion: '3.1.2' })).toEqual({ harnessSelectionSource: null, hooksCount: 0, skillsCount: 0 });
-    expect(parseConfigReadResult({ harnessSelectionSource: 'custom', hooksCount: 1, skillsCount: 2 }, { vibeVersion: '3.1.2' })).toEqual({ harnessSelectionSource: 'custom', hooksCount: 1, skillsCount: 2 });
-    expect(parseConfigReadResult({ config: {}, strippedHistoryImages: 0, skillsCount: 0, hooksCount: 0, mcpServersTotal: 0, mcpServersEnabled: 0 }, { vibeVersion: '3.1.2' })).toEqual({ harnessSelectionSource: null, hooksCount: 0, skillsCount: 0 });
-    expectParseError(() => parseConfigReadResult({ harnessSelectionSource: 1 }, { vibeVersion: '3.1.2' }), 'harnessSelectionSource');
-    expectParseError(() => parseConfigReadResult({ hooksCount: -1 }, { vibeVersion: '3.1.2' }), 'hooksCount');
-    expectParseError(() => parseConfigReadResult({ skillsCount: -1 }, { vibeVersion: '3.1.2' }), 'skillsCount');
-    expectParseError(() => parseConfigReadResult({ hooksCount: 'none' }, { vibeVersion: '3.1.2' }), 'hooksCount');
+    expect(parseConfigReadResult({ harnessSelectionSource: undefined })).toEqual({ harnessSelectionSource: null, hooksCount: null, skillsCount: null });
+    expect(parseConfigReadResult({ harnessSelectionSource: 'custom', hooksCount: 1, skillsCount: 2 })).toEqual({ harnessSelectionSource: 'custom', hooksCount: 1, skillsCount: 2 });
+    expect(parseConfigReadResult({ config: {}, strippedHistoryImages: 0, skillsCount: 0, hooksCount: 0, mcpServersTotal: 0, mcpServersEnabled: 0 })).toEqual({ harnessSelectionSource: null, hooksCount: 0, skillsCount: 0 });
+    expectParseError(() => parseConfigReadResult({ skillsCount: -1 }), 'skillsCount');
+    expectParseError(() => parseConfigReadResult({ hooksCount: 'none' }), 'hooksCount');
     expect(parseConfigModelWriteResult({ runtime: {}, status: 'applied' })).toEqual({ status: 'applied' });
     expect(parseConfigModelWriteResult({})).toEqual({ status: null });
     expect(parseSessionReadyWaitResult({ ready: true, initDurationMs: 5 })).toEqual({ ready: true });
@@ -646,7 +641,7 @@ describe('against the scripted fake vibe-app-server', () => {
   it('drives the whole one-shot sequence with strict builders and tolerant parsers', async () => {
     const session = openFixture('allowed-call');
     const { init, started } = await handshakeAndStart(session);
-    expect(init).toMatchObject({ serverName: 'vibe-app-server', serverVersion: '3.1.2' });
+    expect(init).toMatchObject({ serverName: 'vibe-app-server', serverVersion: '3.1.5' });
     expect(started.state.session).toMatchObject({ id: sessionId, harness: 'unified', cwd: workspace });
     expect(started.state.eventId).toBe(7);
     const { runtimeBefore, runtimeAfter, configRead, turn: startedTurn } = await readbackAndTurn(session);

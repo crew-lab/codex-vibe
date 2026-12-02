@@ -109,8 +109,9 @@ async function loadDist(dist) {
       load('backends/app-server.js')
     ]);
     const managedConfig = await load('backends/app-server/managed-config.js');
+    const bundledSkills = await load('backends/app-server/bundled-skills.js');
     const version = await load('version.js').then((module) => module.APP_VERSION, () => null);
-    return { pin, protocol, readback, sessionConfig, jsonrpc, managed, reaper, environment, redaction, failure, supported, appServer, managedConfig, version };
+    return { pin, protocol, readback, sessionConfig, jsonrpc, managed, reaper, environment, redaction, failure, supported, appServer, managedConfig, bundledSkills, version };
   } catch (error) {
     throw new UsageError(`The built supervisor modules could not be loaded from ${dist}: ${error instanceof Error ? error.message : String(error)}. Run npm run build first or pass --dist <dir>.`);
   }
@@ -250,7 +251,7 @@ async function main(argv) {
   const options = parseArguments(argv);
   const startedAt = new Date();
   const dist = await loadDist(options.dist);
-  const { pin, protocol, readback, sessionConfig, jsonrpc, managed, reaper, environment, failure, supported, appServer } = dist;
+  const { pin, protocol, readback, sessionConfig, jsonrpc, managed, reaper, environment, failure, supported, appServer, bundledSkills } = dist;
   if (options.excludedGlobs.length > 0) {
     const validation = await import(pathToFileURL(path.join(options.dist, 'config/validation.js')).href);
     for (const glob of options.excludedGlobs) {
@@ -376,7 +377,7 @@ async function main(argv) {
       server_requests: [], server_warnings: [], stats_after: null, stderr: { bytes: 0, tail: '' }, shutdown: null, blocked: null
     };
     const note = (id, severity, message, details) => addFinding(id, severity, message, label, details);
-    const plan = sessionConfig.buildSessionConfig({ vibeVersion: report.pin.manifest.version, mode, workspace, runDirectory, maxTurns: MAX_TURNS, excludedGlobs: options.excludedGlobs, ...(config.vibeReviewThinking === undefined ? {} : { reviewThinking: config.vibeReviewThinking }), ...(config.vibeEditThinking === undefined ? {} : { editThinking: config.vibeEditThinking }),...(config.vibeModel === undefined ? {} : { model: config.vibeModel }) });
+    const plan = sessionConfig.buildSessionConfig({ mode, workspace, runDirectory, maxTurns: MAX_TURNS, excludedGlobs: options.excludedGlobs, ...(config.vibeReviewThinking === undefined ? {} : { reviewThinking: config.vibeReviewThinking }), ...(config.vibeEditThinking === undefined ? {} : { editThinking: config.vibeEditThinking }),...(config.vibeModel === undefined ? {} : { model: config.vibeModel }) });
     await sessionConfig.writeSessionFiles(plan);
     const childEnvironment = { ...environment.buildChildEnvironment(process.env), ...plan.environment };
     delete childEnvironment.MISTRAL_API_KEY;
@@ -514,7 +515,7 @@ async function main(argv) {
       if (!control) {
         const firstRuntime = await stage('runtime/read', async () => call(protocol.buildRuntimeRead(sessionId), protocol.parseRuntimeReadResult));
         const firstEffective = await stage('config/effective/read', async () => call(protocol.buildConfigEffectiveRead(sessionId), protocol.parseConfigEffectiveReadResult));
-        const configRead = await stage('config/read', async () => call(protocol.buildConfigRead(sessionId), (val) => protocol.parseConfigReadResult(val, { vibeVersion: pinned })));
+        const configRead = await stage('config/read', async () => call(protocol.buildConfigRead(sessionId), protocol.parseConfigReadResult));
         lap('readback_before_thinking');
         const before = readback.compareReadback(plan.expectation, { sessionStart: started, runtime: firstRuntime.value, effective: firstEffective.value }, { checkThinking: false });
         if (configRead.value.hooksCount !== 0) before.push({ path: 'config/read.hooksCount', expected: 0, actual: configRead.value.hooksCount });
@@ -566,6 +567,7 @@ async function main(argv) {
         record.observed = {
           runtime_tools: secondRuntime.value.runtime.tools.map((tool) => tool.name).sort(),
           runtime_skills: secondRuntime.value.runtime.skills.map((skill) => isRecord(skill) ? { name: skill.name, source: skill.source, scope: skill.scope } : { malformed: true }),
+          new_bundled_skills: bundledSkills.unseenBundledSkills(secondRuntime.value.runtime.skills),
           tool_policies: policies,
           permission_ask_visible: profileTools.every((tool) => policies[tool].permission === 'ask'),
           settings: Object.fromEntries(plan.expectation.settings.map((setting) => {

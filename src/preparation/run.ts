@@ -10,7 +10,7 @@ import { publicValue } from '../reporting/export.js';
 import { readOwnedFile } from '../reporting/private-files.js';
 import { createPrivateDir, createPrivateFile } from '../security/paths.js';
 import { runAntigravityPreparationCheck, type PreparedReceiptIdentity } from './antigravity-prepare.js';
-import { candidateIdentity, effectiveTopLevelKeys, packageRoot, preparationComponents, preparationIdentity, receiptPath, receiptProvenance, settingsBaseline, settingsChange, type PreparationKit, type PreparationOrigin, type PreparationProvenance, type SettingsChange } from './evidence.js';
+import { candidateIdentity, effectiveTopLevelKeys, newBundledSkills, packageRoot, preparationComponents, preparationIdentity, receiptPath, receiptProvenance, settingsBaseline, settingsChange, type PreparationKit, type PreparationOrigin, type NewBundledSkills, type PreparationProvenance, type SettingsChange } from './evidence.js';
 
 export type { PreparedReceiptIdentity } from './antigravity-prepare.js';
 
@@ -58,6 +58,7 @@ export interface PreparationResult {
   report_path: string;
   findings: ReportedFinding[];
   settings_change?: SettingsChange;
+  new_bundled_skills?: NewBundledSkills;
 }
 
 export async function runPreparation(input: RunPreparationInput): Promise<PreparationResult> {
@@ -111,8 +112,10 @@ async function runVibePreparation(input: RunPreparationInput, provenance: Prepar
     const savedReport = path.join(reports, `${digest(bytes)}.json`);
     try { await createPrivateFile(savedReport, bytes, 'wx'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || digest(await readOwnedFile(savedReport)) !== digest(bytes)) throw error; }
     const changed = baseline ? newSettings(baseline.keys, report) : undefined;
-    await atomicWriteJson(receipt, { schema_version: 1, result: passed ? 'passed' : 'failed', identity, checked_at: new Date().toISOString(), report_sha256: digest(bytes), components, ...facts, ...(changed ? { settings_change: changed } : {}) });
-    return { status: passed ? 'passed' : 'failed', candidate_sha256: candidate, hosted_acceptance: 'unverified', report_sha256: digest(bytes), report_path: savedReport, findings: failingFindings(report), ...(changed ? { settings_change: changed } : {}) };
+    const skills = newBundledSkills(report);
+    const workerChange = { ...(changed ? { settings_change: changed } : {}), ...(skills ? { new_bundled_skills: skills } : {}) };
+    await atomicWriteJson(receipt, { schema_version: 1, result: passed ? 'passed' : 'failed', identity, checked_at: new Date().toISOString(), report_sha256: digest(bytes), components, ...facts, ...workerChange });
+    return { status: passed ? 'passed' : 'failed', candidate_sha256: candidate, hosted_acceptance: 'unverified', report_sha256: digest(bytes), report_path: savedReport, findings: failingFindings(report), ...workerChange };
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 
