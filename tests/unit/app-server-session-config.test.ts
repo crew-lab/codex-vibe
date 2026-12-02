@@ -41,6 +41,20 @@ beforeEach(async () => { temporary = await realpath(await mkdtemp(path.join(tmpd
 afterEach(async () => { await rm(temporary, { recursive: true, force: true }); });
 
 describe('session agentConfig', () => {
+  it('keeps the full denylist in private Vibe config on 3.1.5', async () => {
+    const plan = buildSessionConfig({ mode: 'edit', workspace, runDirectory: temporary, maxTurns: 12, vibeVersion: '3.1.5' });
+    await writeSessionFiles(plan);
+    const configPath = path.join(plan.directories.vibeHome, 'config.toml');
+    const tools = Object.fromEntries(PROFILE_TOOLS.edit.map((tool) => [tool, { denylist: workspaceDenylist(workspace) }]));
+    expect(parse(await readFile(configPath, 'utf8'))).toEqual({ tools });
+    expect((await stat(configPath)).mode & 0o777).toBe(0o600);
+    expect(plan.profile.document).not.toHaveProperty('safety');
+    expect(plan.profile.document.tools.edit).toEqual({ permission: 'ask' });
+    expect(plan.expectation.toolPolicies.edit).toEqual({ permission: 'ask', denylist: workspaceDenylist(workspace) });
+    expect(plan.environment.VIBE_ENABLE_MODEL_CATALOG).toBe('false');
+    expect(plan.environment.VIBE_EXPERIMENTAL_ENABLE_MODEL_CATALOG).toBeUndefined();
+  });
+
   it('builds the review profile exactly', () => {
     const plan = buildSessionConfig({ mode: 'review', workspace, runDirectory, maxTurns: 12 });
     expect(plan.agentConfig).toEqual({

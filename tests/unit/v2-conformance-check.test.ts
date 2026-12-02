@@ -99,9 +99,11 @@ async function proxyAwareFake(directory: string, attempt: 'experiments-on' | 'al
     '  }',
     `  const { parse } = await import(${JSON.stringify(import.meta.resolve('smol-toml'))});`,
     "  const agents = path.join(process.env.VIBE_HOME, 'agents');",
+    "  const configPath = path.join(process.env.VIBE_HOME, 'config.toml');",
+    "  const configTools = fs.existsSync(configPath) ? parse(fs.readFileSync(configPath, 'utf8')).tools : {};",
     "  const profile = parse(fs.readFileSync(path.join(agents, fs.readdirSync(agents).find((name) => name.endsWith('.toml'))), 'utf8'));",
     `  const scenario = JSON.parse(fs.readFileSync(${JSON.stringify(scenarioFile)}, 'utf8'));`,
-    '  scenario.effectiveConfig = { tools: profile.tools };',
+    '  scenario.effectiveConfig = { tools: Object.fromEntries(Object.entries(profile.tools).map(([tool, settings]) => [tool, { ...configTools[tool], ...settings }])) };',
     "  const resolved = path.join(process.env.TMPDIR, 'scenario.json');",
     '  fs.writeFileSync(resolved, JSON.stringify(scenario));',
     "  process.argv.push('--scenario', resolved);",
@@ -173,7 +175,7 @@ describe('v2 conformance check against the scripted fake app-server', () => {
   }, 90_000);
 
   it('prepares a newer installed release against its actual manifest identity without inference', async () => {
-    const version = '3.1.4';
+    const version = '3.1.5';
     const fake = await makeLaunchableFakeVibe(path.join(scratch, 'newer'), { version, scenario: { name: 'newer-version', serverVersion: version, harnessSelectionSource: null } });
     const result = await runCheck(['--manifest', fake.manifest, '--executable', fake.appServer, '--mode', 'review', '--settle-ms', '0', '--pin-runs', '1']);
     expect(result.code, result.stderr).toBe(0);

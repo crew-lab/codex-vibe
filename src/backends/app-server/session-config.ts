@@ -3,12 +3,14 @@ import { stringify } from 'smol-toml';
 import type { RunMode } from '../../contracts.js';
 import { WorkspacePathError, createPrivateDir, createPrivateFile } from '../../security/paths.js';
 import { excludedGlobProblem } from '../../config/validation.js';
+import { isStableVersionAtLeast } from '../../core/stable-version.js';
 import { workerRules } from '../../core/worker-context.js';
 import { anchoredDenylistPatterns, type DenylistAnchor } from '../../security/globs.js';
 import { buildConfigModelWrite, type SessionAgentConfigInput } from './protocol.js';
 import { type ReadbackExpectation, type SettingExpectation, type ToolPolicyExpectation } from './readback.js';
 import { sessionModel } from './model.js';
 import { sessionThinking, type SessionThinking } from './thinking.js';
+import { SUPPORTED_VIBE } from './supported-vibe.js';
 import { PINNED_WIRE, type WireSetting, type WireSettingValue } from './vibe-wire.js';
 
 export const PROFILE_TOOLS: Readonly<Record<RunMode, readonly string[]>> = PINNED_WIRE.profiles;
@@ -24,9 +26,13 @@ const SECRET_FILE_PATTERNS = ['.env', '.env.*', '.envrc', '.envrc.*', '*.pem', '
 const RESERVED_DIRECTORIES = ['.git', '.vibe', '.agents'];
 const RESERVED_FILES = ['.vibeignore'];
 
-function runtimeSettings(agent: string, model: string): readonly WireSetting[] {
+function runtimeSettings(agent: string, model: string, version: string): readonly WireSetting[] {
   const { defaultAgent, enabledAgents } = PINNED_WIRE.agentSettingKeys;
-  return [...PINNED_WIRE.runtimeSettings, { key: defaultAgent, value: agent }, { key: enabledAgents, value: [agent] }, { key: PINNED_WIRE.modelSettingKey, value: model }];
+  const settings = PINNED_WIRE.runtimeSettings.map((setting) =>
+    setting.key === 'experimental_enable_model_catalog' && isStableVersionAtLeast(version, '3.1.5')
+      ? { ...setting, key: 'enable_model_catalog' }
+      : setting);
+  return [...settings, { key: defaultAgent, value: agent }, { key: enabledAgents, value: [agent] }, { key: PINNED_WIRE.modelSettingKey, value: model }];
 }
 
 export interface SessionDirectories {
@@ -40,6 +46,7 @@ export interface SessionConfigInput {
   workspace: string;
   runDirectory: string;
   maxTurns: number;
+  vibeVersion?: string;
   excludedGlobs?: readonly DenylistExclusion[];
   reviewThinking?: SessionThinking;
   editThinking?: SessionThinking;
@@ -49,8 +56,8 @@ export interface SessionConfigInput {
 export interface AgentProfileDocument {
   display_name: string;
   description: string;
-  safety: 'safe' | 'destructive';
-  tools: Record<string, { permission: typeof TOOL_PERMISSION; denylist: string[] }>;
+  safety?: 'safe' | 'destructive';
+  tools: Record<string, { permission: typeof TOOL_PERMISSION; denylist?: string[] }>;
 }
 
 export interface SessionConfigPlan {
@@ -59,6 +66,7 @@ export interface SessionConfigPlan {
   directories: SessionDirectories;
   agentConfig: SessionAgentConfigInput;
   profile: { directory: string; file: string; document: AgentProfileDocument; content: string };
+  privateConfig?: string;
   environment: Record<string, string>;
   expectation: ReadbackExpectation;
 }
@@ -115,7 +123,7 @@ function encodeSettingValue(value: WireSettingValue): string {
   return typeof value === 'boolean' || typeof value === 'number' ? String(value) : JSON.stringify(value);
 }
 
-function buildEnvironment(directories: SessionDirectories, agent: string, model: string): Record<string, string> {
+function buildEnvironment(directories: SessionDirectories, agent: string, model: string, version: string): Record<string, string> {
   const environment: Record<string, string> = {
     HOME: directories.home,
     VIBE_HOME: directories.vibeHome,
@@ -123,13 +131,13 @@ function buildEnvironment(directories: SessionDirectories, agent: string, model:
     LOG_LEVEL,
     VIBE_SESSION_LOGGING__SAVE_DIR: path.join(directories.vibeHome, 'sessions')
   };
-  for (const setting of runtimeSettings(agent, model)) environment[settingEnvironmentName(setting.key)] = encodeSettingValue(setting.value);
+  for (const setting of runtimeSettings(agent, model, version)) environment[settingEnvironmentName(setting.key)] = encodeSettingValue(setting.value);
   return environment;
 }
 
-function buildExpectation(workspace: string, agent: string, tools: readonly string[], denylist: readonly string[], thinking: SessionThinking, model: string): ReadbackExpectation {
+function buildExpectation(workspace: string, agent: string, tools: readonly string[], denylist: readonly string[], thinking: SessionThinking, model: string, version: string): ReadbackExpectation {
   const toolPolicies: Record<string, ToolPolicyExpectation> = Object.fromEntries(tools.map((tool) => [tool, { permission: TOOL_PERMISSION, denylist }]));
-  const settings: SettingExpectation[] = runtimeSettings(agent, model).map((setting) => ({ path: setting.key.split('.'), value: setting.value, match: setting.match ?? 'equal' }));
+  const settings: SettingExpectation[] = runtimeSettings(agent, model, version).map((setting) => ({ path: setting.key.split('.'), value: setting.value, match: setting.match ?? 'equal' }));
   return { harness: PINNED_WIRE.harness, agent, cwd: workspace, tools, disabledTools: DISABLED_TOOLS, toolPolicies, settings, thinking, model };
 }
 
@@ -142,11 +150,13 @@ export function buildSessionConfig(input: SessionConfigInput): SessionConfigPlan
   const tools = PROFILE_TOOLS[input.mode];
   const agent = AGENT_NAMES[input.mode];
   const model = sessionModel(input.model);
+  const version = input.vibeVersion ?? SUPPORTED_VIBE;
+  const globalDenylist = isStableVersionAtLeast(version, '3.1.4');
   const document: AgentProfileDocument = {
     display_name: input.mode === 'review' ? 'Supervisor Review' : 'Supervisor Edit',
     description: 'Supervisor-owned workspace policy',
-    safety: AGENT_SAFETY[input.mode],
-    tools: Object.fromEntries(tools.map((tool) => [tool, { permission: TOOL_PERMISSION, denylist: [...denylist] }]))
+    ...(globalDenylist ? {} : { safety: AGENT_SAFETY[input.mode] }),
+    tools: Object.fromEntries(tools.map((tool) => [tool, { permission: TOOL_PERMISSION, ...(globalDenylist ? {} : { denylist: [...denylist] }) }]))
   };
   const profileDirectory = path.join(directories.vibeHome, 'agents');
   return {
@@ -155,8 +165,9 @@ export function buildSessionConfig(input: SessionConfigInput): SessionConfigPlan
     directories,
     agentConfig: { cwd: workspace, agent, enabledTools: [...tools], disabledTools: [...DISABLED_TOOLS], maxTurns: input.maxTurns, systemPrompt: workerRules('vibe', input.mode) },
     profile: { directory: profileDirectory, file: path.join(profileDirectory, `${agent}.toml`), document, content: stringify(document) },
-    environment: buildEnvironment(directories, agent, model),
-    expectation: buildExpectation(workspace, agent, tools, denylist, sessionThinking(input.mode, input.reviewThinking, input.editThinking), model)
+    ...(globalDenylist ? { privateConfig: stringify({ tools: Object.fromEntries(tools.map((tool) => [tool, { denylist }])) }) } : {}),
+    environment: buildEnvironment(directories, agent, model, version),
+    expectation: buildExpectation(workspace, agent, tools, denylist, sessionThinking(input.mode, input.reviewThinking, input.editThinking), model, version)
   };
 }
 
@@ -165,6 +176,7 @@ export async function writeSessionFiles(plan: SessionConfigPlan): Promise<void> 
   await createPrivateDir(plan.directories.vibeHome);
   await createPrivateDir(plan.directories.tmp);
   await createPrivateDir(plan.profile.directory);
+  if (plan.privateConfig !== undefined) await createPrivateFile(path.join(plan.directories.vibeHome, 'config.toml'), plan.privateConfig, 'w');
   await createPrivateFile(plan.profile.file, plan.profile.content, 'w');
 }
 

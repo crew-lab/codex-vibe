@@ -28,6 +28,10 @@ A worker update no longer stops work until someone repairs it by hand.
 - `doctor` checks the Codex registration (the Node binary, the CLI path, `--config`, and a `tool_timeout_sec` of at least 360) and names the `setup` command that fixes it; a missing registration is a warning. The README registers the server with `setup`.
 - Quality-pack records carry the duration, cached tokens, tool calls by kind, the error code and reason, warnings, the verification status and retry notices; `runs export` adds `retries` and `tool_calls_by_kind`.
 
+### Fixed
+
+- Vibe 3.1.4 and later run again: the tool denylists go into the run's private Vibe configuration, and the model-catalog setting uses its new name from 3.1.5. Without this, preparation failed on these versions and no run could start.
+
 ### Changed
 
 - The `edit-stock-export` brief gives the `parseArgs` option key, the expected file content and both error messages as literals; four stand-in workers passed it. The hidden checker and the contract are unchanged, but the task hash changed, so the exports of 2026-11-19 no longer `record` against it.
