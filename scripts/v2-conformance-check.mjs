@@ -527,13 +527,16 @@ async function main(argv) {
         lap('readback_after_thinking');
         const after = readback.compareReadback(plan.expectation, { sessionStart: started, runtime: secondRuntime.value, effective: secondEffective.value }, { checkThinking: true });
 
-        const format = (list) => list.map((item) => ({ path: item.path, expected: bounded(item.expected), actual: bounded(item.actual) }));
+        const redactIssue = makeRedactor(dist, pairs, secrets).text;
+        const actualText = (item) => item.path === readback.RUNTIME_ISSUES_FIELD ? readback.describeRuntimeIssues(item.actual, redactIssue) : bounded(item.actual);
+        const format = (list) => list.map((item) => ({ path: item.path, expected: bounded(item.expected), actual: actualText(item) }));
         record.readback = { before_thinking: { mismatches: format(before), total: before.length }, after_thinking: { mismatches: format(after), total: after.length } };
         const reported = new Set();
         for (const item of [...before, ...after]) {
           if (reported.has(item.path)) continue;
           reported.add(item.path);
           if (item.path === readback.ACTIVE_MODEL_ALIAS_FIELD) note('model-not-selected', 'fail', readback.modelNotSelectedMessage(item), { path: item.path });
+          else if (item.path === readback.RUNTIME_ISSUES_FIELD) note('readback-mismatch', 'fail', readback.describeMismatch(item, redactIssue), { path: item.path });
           else note('readback-mismatch', 'fail', `${item.path}: expected ${bounded(item.expected)}, got ${bounded(item.actual)}`, { path: item.path });
         }
 

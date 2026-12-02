@@ -14,8 +14,13 @@ import {
   parseRuntimeReadResult,
   parseSessionStartResult
 } from '../../src/backends/app-server/protocol.js';
+import { MAX_FINDING_MESSAGE } from '../../src/preparation/run.js';
 import {
+  MAX_ISSUE_CHARS,
+  MAX_RUNTIME_ISSUES_MESSAGE_CHARS,
   compareReadback,
+  describeMismatch,
+  describeRuntimeIssues,
   formatReadbackMismatches,
   modelNotSelectedMessage,
   type ReadbackExpectation,
@@ -233,6 +238,24 @@ describe('compareReadback on unit inputs', () => {
     const text = formatReadbackMismatches(compareReadback(plan.expectation, observe(wire), { checkThinking: true }));
     expect(text).toMatch(/; and \d+ more$/);
     expect(text.split('; ').length).toBeLessThanOrEqual(21);
+  });
+
+  it('gives each runtime issue its own text, bounded, redacted before the cut, while other values keep the short bound', () => {
+    const issue = { file: 'agents/supervisor.toml', message: `The agent sets bypass_tool_permissions, which an agent may not set; the setting is ignored. ${'Details follow. '.repeat(10)}` };
+    const wire = cleanWire(plan.expectation, 'off');
+    ((wire.runtime as Json).runtime as Json).issues = [issue, 'second issue mentions secret-token-value', ...Array.from({ length: 5 }, (_, index) => `extra ${index}`)];
+    assign(wire.effective as Json, ['config', 'enable_subagents'], 'x'.repeat(300));
+    const mismatches = compareReadback(plan.expectation, observe(wire), { checkThinking: true });
+    expect(paths(mismatches)).toEqual(['runtime.issues', 'config.enable_subagents']);
+    const text = formatReadbackMismatches(mismatches, (value) => value.replaceAll('secret-token-value', '[REDACTED]'));
+    expect(text).toContain(`runtime.issues: expected none, Vibe reported 7 issues: (1) ${JSON.stringify(issue)} (2) second issue mentions [REDACTED] (3) extra 0 (4) extra 1 (5) extra 2 and 2 more`);
+    expect(text).not.toContain('secret-token-value');
+    expect(text).toContain(`config.enable_subagents: expected false, got "${'x'.repeat(119)}...`);
+    const long = describeRuntimeIssues(['y'.repeat(MAX_ISSUE_CHARS + 50)]);
+    expect(long).toBe(`1 issue: (1) ${'y'.repeat(MAX_ISSUE_CHARS)}...`);
+    const widest = describeMismatch({ path: 'runtime.issues', expected: [], actual: Array.from({ length: 99 }, () => 'z'.repeat(MAX_ISSUE_CHARS + 1)) });
+    expect(widest.length).toBeLessThanOrEqual(MAX_RUNTIME_ISSUES_MESSAGE_CHARS);
+    expect(MAX_FINDING_MESSAGE).toBeGreaterThanOrEqual(MAX_RUNTIME_ISSUES_MESSAGE_CHARS);
   });
 
   it('judges review expectations against a review-only catalogue', () => {

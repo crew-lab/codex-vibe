@@ -44,6 +44,10 @@ export interface ReadbackMismatch {
 }
 
 export const ACTIVE_MODEL_ALIAS_FIELD = 'runtime.config.activeModel.alias';
+export const RUNTIME_ISSUES_FIELD = 'runtime.issues';
+export const MAX_DESCRIBED_ISSUES = 5;
+export const MAX_ISSUE_CHARS = 360;
+export const MAX_RUNTIME_ISSUES_MESSAGE_CHARS = 80 + MAX_DESCRIBED_ISSUES * (MAX_ISSUE_CHARS + 16);
 
 const MAX_FORMATTED_MISMATCHES = 20;
 const MAX_FORMATTED_VALUE_CHARS = 120;
@@ -149,8 +153,31 @@ export function modelNotSelectedMessage(mismatch: ReadbackMismatch): string {
   return `Vibe did not select the configured model ${formatValue(mismatch.expected)}; it reports ${reported}. Set vibe_model to a model this Vibe version offers, then restart the supervisor.`;
 }
 
-export function formatReadbackMismatches(mismatches: readonly ReadbackMismatch[]): string {
-  const shown = mismatches.slice(0, MAX_FORMATTED_MISMATCHES).map((item) => `${item.path}: expected ${formatValue(item.expected)}, got ${formatValue(item.actual)}`);
+export type IssueRedactor = (text: string) => string;
+
+const unchanged: IssueRedactor = (text) => text;
+
+function issueText(issue: unknown, redact: IssueRedactor): string {
+  let text: string;
+  try { text = typeof issue === 'string' ? issue : JSON.stringify(issue) ?? String(issue); } catch { text = String(issue); }
+  text = redact(text);
+  return text.length > MAX_ISSUE_CHARS ? `${text.slice(0, MAX_ISSUE_CHARS)}...` : text;
+}
+
+export function describeRuntimeIssues(issues: unknown, redact: IssueRedactor = unchanged): string {
+  if (!Array.isArray(issues)) return redact(formatValue(issues));
+  const shown = issues.slice(0, MAX_DESCRIBED_ISSUES).map((issue, index) => `(${index + 1}) ${issueText(issue, redact)}`);
+  const hidden = issues.length - shown.length;
+  return `${issues.length} issue${issues.length === 1 ? '' : 's'}: ${shown.join(' ')}${hidden > 0 ? ` and ${hidden} more` : ''}`;
+}
+
+export function describeMismatch(item: ReadbackMismatch, redact: IssueRedactor = unchanged): string {
+  if (item.path === RUNTIME_ISSUES_FIELD) return `${item.path}: expected none, Vibe reported ${describeRuntimeIssues(item.actual, redact)}`;
+  return `${item.path}: expected ${formatValue(item.expected)}, got ${formatValue(item.actual)}`;
+}
+
+export function formatReadbackMismatches(mismatches: readonly ReadbackMismatch[], redact: IssueRedactor = unchanged): string {
+  const shown = mismatches.slice(0, MAX_FORMATTED_MISMATCHES).map((item) => describeMismatch(item, redact));
   const hidden = mismatches.length - shown.length;
   return `${shown.join('; ')}${hidden > 0 ? `; and ${hidden} more` : ''}`;
 }

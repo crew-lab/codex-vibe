@@ -9,7 +9,7 @@ import { PinCheckError, type PinManifest } from '../../src/backends/app-server/p
 import type { OwnerLock } from '../../src/core/owner-lock.js';
 import { effectiveTopLevelKeys, settingsChange, type PreparationFacts } from '../../src/preparation/evidence.js';
 import type { RunPreparationInput } from '../../src/preparation/run.js';
-import { decideRefresh, hasEarlierPinRecords, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, type WorkerRefreshDependencies, type WorkerRefreshPlan } from '../../src/preparation/worker-refresh.js';
+import { decideRefresh, hasEarlierPinRecords, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, settingsChangeNote, type WorkerRefreshDependencies, type WorkerRefreshPlan } from '../../src/preparation/worker-refresh.js';
 import { DEFAULT_CONFIG } from '../../src/config/defaults.js';
 import { errorsDocPath, renderErrorsDoc } from '../../scripts/errors-doc.mjs';
 
@@ -120,6 +120,16 @@ describe('refresh wording', () => {
     expect(many?.added?.total).toBe(25);
     expect(many?.added?.names.every((name) => name.length <= 64 && /^[\x20-\x7e]+$/.test(name))).toBe(true);
     expect(refreshWarning('app-server', '3.1.2', '3.1.3', many)).toMatch(/ and 5 more\.$/);
+  });
+
+  it('turns the settings a failed refresh recorded into one sentence, and says nothing without them', () => {
+    const change = settingsChange(['active_model', 'experimental_enable_model_catalog', 'tools'], ['active_model', 'enable_model_catalog', 'goal_mode', 'tools']);
+    expect(settingsChangeNote('app-server', change)).toBe('Vibe settings new in this version: enable_model_catalog, goal_mode. Vibe settings no longer present: experimental_enable_model_catalog.');
+    expect(settingsChangeNote('app-server', settingsChange(['a'], ['a', 'b']))).toBe('Vibe settings new in this version: b.');
+    expect(settingsChangeNote('app-server', settingsChange(['a', 'b'], ['a']))).toBe('Vibe settings no longer present: b.');
+    expect(settingsChangeNote('app-server', settingsChange([], Array.from({ length: 23 }, (_, index) => `key_${String(index).padStart(2, '0')}`)))).toMatch(/^Vibe settings new in this version: key_00, .*key_19 and 3 more\.$/);
+    expect(settingsChangeNote('app-server', undefined)).toBeUndefined();
+    expect(settingsChangeNote('app-server', {})).toBeUndefined();
   });
 
   it('reads the keys of the subject runs only, and none from a report without them', () => {
@@ -248,6 +258,13 @@ describe('runWorkerRefresh', () => {
     const same = dependencies();
     await runWorkerRefresh(plan({ assess: async () => ({ action: 'prepare', facts: facts('failed', { interrupted: true, worker_version: '3.1.3', previous_worker_version: '3.1.2' }) }) }), lock(), same);
     expect(same.prepared[0]).toMatchObject({ previousWorkerVersion: '3.1.2' });
+  });
+
+  it('hands on the settings change a failed preparation recorded, and adds nothing when there is none', async () => {
+    const settings = settingsChange(['old_flag'], ['new_flag'])!;
+    const failing = dependencies({ runPreparation: async () => ({ status: 'failed', candidate_sha256: 'c'.repeat(64), hosted_acceptance: 'unverified', report_sha256: 'r'.repeat(64), report_path: '/nowhere/report.json', findings: [{ code: 'readback-mismatch', message: 'runtime.issues: expected none' }], settings_change: settings }) });
+    expect(await runWorkerRefresh(plan(), lock(), failing)).toMatchObject({ kind: 'prepared', passed: false, settings });
+    expect(await runWorkerRefresh(plan(), lock(), dependencies())).not.toHaveProperty('settings');
   });
 
   it('re-pins, then prepares with the previous version and releases the lock', async () => {

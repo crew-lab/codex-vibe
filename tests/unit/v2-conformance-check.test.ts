@@ -260,6 +260,25 @@ describe('v2 conformance check against the scripted fake app-server', () => {
     expect(at(result.report, 'gates.target-no-inference-conformance-check')).toBe('fail');
   }, 60_000);
 
+  it('reports each runtime issue whole, redacted, in its finding and in the run record', async () => {
+    const message = `Agent setting bypass_tool_permissions is not allowed in an agent file and was ignored; move it to the session configuration. ${'The rest of the explanation keeps going. '.repeat(4)}`;
+    const issue = { file: 'agents/vsup-review.toml', message };
+    const leaking = `Could not read ${scratch}/private/config.toml with key ${sentinelKey}`;
+    const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), { scenario: { name: 'runtime-issues', runtime: { issues: [issue, leaking] } } });
+    const result = await runCheck(['--manifest', fake.manifest, '--executable', fake.appServer, '--mode', 'review'], { MISTRAL_API_KEY: sentinelKey });
+
+    expect(result.code).toBe(1);
+    expect(message.length).toBeGreaterThan(200);
+    const finding = findings(result.report).find((item) => item.id === 'readback-mismatch' && at(item, 'details.path') === 'runtime.issues')!;
+    expect(finding.message).toContain(`runtime.issues: expected none, Vibe reported 2 issues: (1) ${JSON.stringify(issue)} (2) Could not read <tmpdir>/`);
+    const run = (result.report.runs as Json[])[0]!;
+    const recorded = (at(run, 'readback.before_thinking.mismatches') as Json[]).find((item) => item.path === 'runtime.issues')!;
+    expect(recorded.actual).toContain(message);
+    const text = JSON.stringify(result.report);
+    expect(text).not.toContain(sentinelKey);
+    expect(text).not.toContain(scratch);
+  }, 60_000);
+
   it('takes the executable and manifest from the selected configuration', async () => {
     const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), { scenario: { name: 'from-config' } });
     const config = path.join(scratch, 'config.toml');

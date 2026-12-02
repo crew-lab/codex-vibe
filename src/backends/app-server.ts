@@ -535,7 +535,7 @@ class AppServerRun {
           reason: 'model_not_selected', classification: 'configuration', configured_model: model.expected, active_model: model.actual ?? null, fields, total: mismatches.length
         }, false, REASON_REMEDIATION.model_not_selected);
       }
-      throw supervisorError('VSUP_BACKEND_ERROR', `Vibe did not apply the supervisor session configuration: ${formatReadbackMismatches(mismatches)}`, {
+      throw supervisorError('VSUP_BACKEND_ERROR', `Vibe did not apply the supervisor session configuration: ${formatReadbackMismatches(mismatches, (text) => redactSecrets(text, this.secrets))}`, {
         reason: 'readback_mismatch', fields, total: mismatches.length
       });
     }

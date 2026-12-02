@@ -48,7 +48,7 @@ import { bindingMismatchError, dispatchBinding, type DispatchBinding } from "./d
 import { candidateEntrypoint, taskAuthorizeCommand } from "./dispatch-command.js";
 import { candidateIdentity, type PreparationFacts, type PreparationStatus, type SettingsChange } from "../preparation/evidence.js";
 import { inspectPreparationLock } from "../preparation/lock.js";
-import { agyBinaryChangedWithoutVersion, decideRefresh, defaultWorkerRefreshDependencies, hasEarlierPinRecords, installIdentity, isUnsettledReadinessPinReason, pinFileLists, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, workerDisplayName, workerUnreadableAfterRunWarning, workerUpdatedDuringRunWarning, type RefreshAction, type RefreshHold, type RefreshOutcome, type RefreshStage, type WorkerRefreshDependencies } from "../preparation/worker-refresh.js";
+import { agyBinaryChangedWithoutVersion, decideRefresh, defaultWorkerRefreshDependencies, hasEarlierPinRecords, installIdentity, isUnsettledReadinessPinReason, pinFileLists, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, settingsChangeNote, workerDisplayName, workerUnreadableAfterRunWarning, workerUpdatedDuringRunWarning, type RefreshAction, type RefreshHold, type RefreshOutcome, type RefreshStage, type WorkerRefreshDependencies } from "../preparation/worker-refresh.js";
 import { verifyTaskInputs, taskInputManifestSchema, type TaskInputManifest } from "../preparation/task-inputs.js";
 
 function assertPreparedManifestScope(manifest: TaskInputManifest, contract: AcceptanceContract | undefined): void {
@@ -1022,7 +1022,9 @@ export class RunManager {
     const status = facts.status.status;
     const last = this.lastRefresh?.outcome;
     if (status === "failed" && !facts.interrupted) {
-      const report = last?.kind === "prepared" && !last.passed ? { report_path: last.reportPath, findings: last.findings.slice(0, MAX_BLOCKER_FINDINGS) } : {};
+      const failedRefresh = last?.kind === "prepared" && !last.passed ? last : undefined;
+      const settingsNote = settingsChangeNote(this.activeBackendKind, failedRefresh?.settings ?? facts.settings_change);
+      const report = { ...(failedRefresh ? { report_path: failedRefresh.reportPath, findings: failedRefresh.findings.slice(0, MAX_BLOCKER_FINDINGS) } : {}), ...(settingsNote ? { settings_change: settingsNote } : {}) };
       replace(unprepared, { ...unprepared, details: { ...unprepared.details, ...report, ...this.prepareCheckCommand() } });
       return;
     }

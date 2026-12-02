@@ -48,6 +48,13 @@ const keys = JSON.parse(readFileSync(new URL('./effective-keys.json', import.met
 const run = (mode) => ({ label: mode, mode, role: 'subject', observed: { effective_top_level_keys: keys } });
 writeFileSync(output, JSON.stringify({ result: 'pass', network_observation: { verdict: 'none-observed-control-validated' }, runs: [run('review'), run('edit'), { label: 'control-experiments-on', mode: 'review', role: 'control', observed: { effective_top_level_keys: [...keys, 'control_only'] } }], findings: [] }), { mode: 0o600 });
 `;
+const KEYED_FAILING_CHILD = `import { readFileSync, writeFileSync } from 'node:fs';
+const output = process.argv[process.argv.indexOf('--output') + 1];
+const keys = JSON.parse(readFileSync(new URL('./effective-keys.json', import.meta.url), 'utf8'));
+const run = (mode) => ({ label: mode, mode, role: 'subject', observed: { effective_top_level_keys: keys } });
+writeFileSync(output, JSON.stringify({ result: 'fail', network_observation: { verdict: 'none-observed-control-validated' }, runs: [run('review'), run('edit')], findings: [{ level: 'fail', code: 'readback-mismatch', message: 'runtime.issues: expected none, Vibe reported 1 issue.' }] }), { mode: 0o600 });
+process.exitCode = 1;
+`;
 const BASE_KEYS = ['active_model', 'enable_telemetry', 'models', 'tools'];
 
 type Blocker = { code: string; message: string; retryable: boolean; details?: Record<string, unknown> };
@@ -98,8 +105,8 @@ async function vibeBox(options: { versions: string[]; initial: string; minimum?:
   };
   await writeConfig();
   const config = await loadConfig({ configPath });
-  const scripts = { passing: path.join(root, 'passing.mjs'), failing: path.join(root, 'failing.mjs'), hanging: path.join(root, 'hanging.mjs'), keyed: path.join(root, 'keyed.mjs') };
-  await writeFile(scripts.passing, PASSING_CHILD); await writeFile(scripts.failing, FAILING_CHILD); await writeFile(scripts.hanging, HANGING_CHILD); await writeFile(scripts.keyed, KEYED_CHILD);
+  const scripts = { passing: path.join(root, 'passing.mjs'), failing: path.join(root, 'failing.mjs'), hanging: path.join(root, 'hanging.mjs'), keyed: path.join(root, 'keyed.mjs'), keyedFailing: path.join(root, 'keyed-failing.mjs') };
+  await writeFile(scripts.passing, PASSING_CHILD); await writeFile(scripts.failing, FAILING_CHILD); await writeFile(scripts.hanging, HANGING_CHILD); await writeFile(scripts.keyed, KEYED_CHILD); await writeFile(scripts.keyedFailing, KEYED_FAILING_CHILD);
   const effectiveKeys = async (keys: string[]): Promise<void> => { await writeFile(path.join(root, 'effective-keys.json'), JSON.stringify(keys)); };
   await effectiveKeys(BASE_KEYS);
   expect((await runPreparation({ config, configPath, dataDir: state, stderr: 'ignore', conformanceScript: scripts[options.initialScript ?? 'passing'] })).status).toBe('passed');
@@ -182,6 +189,22 @@ describe('Vibe worker refresh at readiness', () => {
     expect((started.result as { warnings: string[] }).warnings).toContain(named);
     await manager.shutdown();
     expect((await readiness(box.manager(), box.workspace)).warnings).toEqual([named]);
+  }, 60_000);
+
+  it('names the settings a new version added and removed when its preparation fails, and again after a restart', async () => {
+    const box = await vibeBox({ versions: ['3.1.2', '3.1.3'], initial: '3.1.2', initialScript: 'keyed' });
+    const manager = box.manager({ script: 'keyedFailing' });
+    await box.effectiveKeys([...BASE_KEYS.filter((key) => key !== 'enable_telemetry'), 'enable_metrics']);
+    await box.swap('3.1.3');
+    const note = 'Vibe settings new in this version: enable_metrics. Vibe settings no longer present: enable_telemetry.';
+    const failed = await readiness(manager, box.workspace, 60);
+    expect(failed.eligible).toBe(false);
+    expect(failed.blockers[0]!.details).toMatchObject({ preparation: { status: 'failed' }, findings: [{ code: 'readback-mismatch' }], settings_change: note });
+    await manager.shutdown();
+    const restarted = await readiness(box.manager({ script: 'keyedFailing' }), box.workspace, 5);
+    expect(restarted.eligible).toBe(false);
+    expect(restarted.blockers[0]!.details).toMatchObject({ preparation: { status: 'failed' }, settings_change: note });
+    expect(restarted.blockers[0]!.details).not.toHaveProperty('findings');
   }, 60_000);
 
   it('says nothing about settings when the keys are the same or there is no earlier report to compare with', async () => {

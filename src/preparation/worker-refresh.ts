@@ -98,6 +98,14 @@ export function refreshWarning(backend: BackendKind, from: string, to: string | 
   return `${base}${added}${removed}`;
 }
 
+export function settingsChangeNote(backend: BackendKind, settings: SettingsChange | undefined): string | undefined {
+  if (!settings?.added && !settings?.removed) return undefined;
+  const name = workerDisplayName(backend);
+  const added = settings.added ? `${name} settings new in this version: ${listedNames(settings.added)}.` : '';
+  const removed = settings.removed ? `${name} settings no longer present: ${listedNames(settings.removed)}.` : '';
+  return [added, removed].filter(Boolean).join(' ');
+}
+
 function listedNames(listed: { names: string[]; total: number }): string {
   const rest = listed.total - listed.names.length;
   return `${listed.names.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
@@ -173,7 +181,7 @@ export type RefreshOutcome =
   | { kind: 'install_unsettled'; reason: string; identity: string | null; files: Record<string, unknown>; from?: string | undefined; to?: string | undefined }
   | { kind: 'pin_failed'; error: SupervisorError; identity: string | null; from?: string | undefined; to?: string | undefined }
   | { kind: 'repinned'; from?: string | undefined; to?: string | undefined }
-  | { kind: 'prepared'; passed: boolean; repinned: boolean; from?: string | undefined; to?: string | undefined; reportPath: string; findings: ReportedFinding[] }
+  | { kind: 'prepared'; passed: boolean; repinned: boolean; from?: string | undefined; to?: string | undefined; reportPath: string; findings: ReportedFinding[]; settings?: SettingsChange | undefined }
   | { kind: 'aborted' }
   | { kind: 'failed'; error: SupervisorError };
 
@@ -211,7 +219,7 @@ export async function runWorkerRefresh(plan: WorkerRefreshPlan, lock: OwnerLock,
     plan.onStage('preparing', from, to);
     signal.throwIfAborted();
     const result = await dependencies.runPreparation({ config: plan.config, configPath: plan.configPath, dataDir: plan.dataDir, stderr: 'ignore', signal, origin: 'automatic', kit: 'packaged', previousWorkerVersion: from });
-    return { kind: 'prepared', passed: result.status === 'passed', repinned, from, to, reportPath: result.report_path, findings: result.findings };
+    return { kind: 'prepared', passed: result.status === 'passed', repinned, from, to, reportPath: result.report_path, findings: result.findings, ...(result.settings_change ? { settings: result.settings_change } : {}) };
   } catch (error) {
     if (signal.aborted) return { kind: 'aborted' };
     const failure = error instanceof PinCheckError ? pinFailureError(error) : supervisorError('VSUP_INTERNAL', `The worker refresh failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 500));

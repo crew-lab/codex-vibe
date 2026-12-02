@@ -15,7 +15,7 @@ import { candidateIdentity, effectiveTopLevelKeys, packageRoot, preparationCompo
 export type { PreparedReceiptIdentity } from './antigravity-prepare.js';
 
 const MAX_REPORTED_FINDINGS = 20;
-const MAX_FINDING_MESSAGE = 600;
+export const MAX_FINDING_MESSAGE = 2400;
 const CONFORMANCE_TIMEOUT_MS = 180_000;
 const CONFORMANCE_KILL_GRACE_MS = 5_000;
 
@@ -57,6 +57,7 @@ export interface PreparationResult {
   report_sha256: string;
   report_path: string;
   findings: ReportedFinding[];
+  settings_change?: SettingsChange;
 }
 
 export async function runPreparation(input: RunPreparationInput): Promise<PreparationResult> {
@@ -111,7 +112,7 @@ async function runVibePreparation(input: RunPreparationInput, provenance: Prepar
     try { await createPrivateFile(savedReport, bytes, 'wx'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || digest(await readOwnedFile(savedReport)) !== digest(bytes)) throw error; }
     const changed = baseline ? newSettings(baseline.keys, report) : undefined;
     await atomicWriteJson(receipt, { schema_version: 1, result: passed ? 'passed' : 'failed', identity, checked_at: new Date().toISOString(), report_sha256: digest(bytes), components, ...facts, ...(changed ? { settings_change: changed } : {}) });
-    return { status: passed ? 'passed' : 'failed', candidate_sha256: candidate, hosted_acceptance: 'unverified', report_sha256: digest(bytes), report_path: savedReport, findings: failingFindings(report) };
+    return { status: passed ? 'passed' : 'failed', candidate_sha256: candidate, hosted_acceptance: 'unverified', report_sha256: digest(bytes), report_path: savedReport, findings: failingFindings(report), ...(changed ? { settings_change: changed } : {}) };
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 

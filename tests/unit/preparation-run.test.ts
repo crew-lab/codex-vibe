@@ -1,9 +1,12 @@
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { digest } from '../../src/acceptance/schema.js';
 import { parsePrepareArguments, prepareCommand } from '../../src/cli/prepare.js';
+import { loadConfig } from '../../src/config/config.js';
+import { makeLaunchableFakeVibe, type LaunchableFakeVibe } from './support/launchable-fake-vibe.js';
 import { DEFAULT_CONFIG } from '../../src/config/defaults.js';
 import { candidateIdentity, packageRoot, preparationIdentity, readPreparationFacts, receiptPath } from '../../src/preparation/evidence.js';
 import { acquirePreparationLock } from '../../src/preparation/lock.js';
@@ -129,6 +132,45 @@ describe('runPreparation endings that are not an abort', () => {
     expect(result).toMatchObject({ status: 'failed', findings: [{ code: 'conformance_no_report', message: expect.stringContaining('exit code 3') }] });
     expect(await readPreparationFacts(config)).toMatchObject({ status: { status: 'failed' }, interrupted: false });
   });
+});
+
+describe('runPreparation with the no-inference check against the fake worker', () => {
+  const realScript = pathToFileURL(path.join(packageRoot, 'scripts/v2-conformance-check.mjs')).href;
+  const standIn = (dist: string): string => `const index = process.argv.indexOf('--dist');
+process.argv[index + 1] = ${JSON.stringify(dist)};
+process.argv.push('--mode', 'review', '--settle-ms', '0', '--pin-runs', '1');
+await import(${JSON.stringify(realScript)});
+`;
+
+  it('fails a refresh on a runtime issue, shows the whole issue, and names the settings the new version gained and lost', async () => {
+    const dist = process.env.VIBE_SUPERVISOR_TEST_DIST;
+    if (!dist) throw new Error('VIBE_SUPERVISOR_TEST_DIST is not set by the global setup');
+    const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'preparation-fake-')); roots.push(root);
+    const issue = { file: 'agents/vsup-review.toml', message: `Setting goal_mode is not allowed in an agent file and was ignored. ${'It explains more here. '.repeat(10)}` };
+    const older = await makeLaunchableFakeVibe(path.join(root, 'vibe-3.1.5'), { version: '3.1.5', scenario: { name: 'before', serverVersion: '3.1.5' } });
+    const newer = await makeLaunchableFakeVibe(path.join(root, 'vibe-3.1.6'), { version: '3.1.6', scenario: { name: 'after', serverVersion: '3.1.6', runtime: { issues: [issue] }, effectiveConfig: { goal_mode: true }, omit: { 'config/effective/read': ['config.enable_pr_monitoring'] } } });
+    const state = path.join(root, 'state'); await mkdir(state, { mode: 0o700 });
+    const manifest = path.join(state, 'vibe-pin-manifest.json');
+    const configPath = path.join(state, 'config.toml');
+    const script = path.join(root, 'stand-in.mjs');
+    await writeFile(script, standIn(dist), { mode: 0o600 });
+    const use = async (fake: LaunchableFakeVibe) => {
+      await copyFile(fake.manifest, manifest);
+      await writeFile(configPath, `version = 1\n\n[paths]\napp_server = ${JSON.stringify(fake.appServer)}\nvibe_pin_manifest = ${JSON.stringify(manifest)}\n`, { mode: 0o600 });
+      return loadConfig({ configPath });
+    };
+
+    const first = await runPreparation({ config: await use(older), configPath, dataDir: state, stderr: 'ignore', conformanceScript: script, origin: 'automatic' });
+    expect(first).not.toHaveProperty('settings_change');
+    const newerConfig = await use(newer);
+    const second = await runPreparation({ config: newerConfig, configPath, dataDir: state, stderr: 'ignore', conformanceScript: script, origin: 'automatic', previousWorkerVersion: '3.1.5' });
+
+    expect(second.status).toBe('failed');
+    expect(second.settings_change).toEqual({ added: { names: ['goal_mode'], total: 1 }, removed: { names: ['enable_pr_monitoring'], total: 1 } });
+    const finding = second.findings.find((item) => item.message.startsWith('runtime.issues:'));
+    expect(finding?.message).toBe(`runtime.issues: expected none, Vibe reported 1 issue: (1) ${JSON.stringify(issue)}`);
+    expect(JSON.parse(await readFile(receiptPath(newerConfig), 'utf8'))).toMatchObject({ result: 'failed', settings_change: second.settings_change });
+  }, 120_000);
 });
 
 describe('preparation lock', () => {
