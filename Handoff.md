@@ -1,4 +1,4 @@
-# Current state — 2026-12-03
+# Current state — 2026-12-15
 
 **The goal:** Codex hands a task to a worker (Vibe 3.1.5 or later from 2.2.3, 3.1.2 or later before it; agy 1.5.8 or later, experimental), the worker reviews or implements it, and it works well every time: stable, fault tolerant, resilient, flexible and efficient. This page holds only what works, what does not, and what is next; the reasons and the order of work are in the [development strategy](planning/development-strategy.md).
 
@@ -7,7 +7,14 @@
 - **Released:** v2.2.1 (2026-11-15) ([changelog](CHANGELOG.md)). `agy` remains opt-in and experimental.
 - **2.2.2 is the branch `release/2.2.2`, not yet tagged:** the release commit `3c95a61` plus the Vibe 3.1.5 fix (owner, 2026-12-02). Without the fix it fails preparation on every Vibe after 3.1.3, as the released 2.2.1 does. CI passed on Node 20 and 24 at `45a0a07`. The archive built from that commit passed installed preparation and has a completed hosted trial on Vibe 3.2.0. The archive is retained pending the owner’s decision on tagging and publication. `main` is 2.2.3 work, so 2.2.2 is never built from it.
 - **2.2.3: all seven steps are written** and on `main`, where CI passes on Node 20 and 24 (`ba9a466`). Vibe 3.1.5 is its minimum. The installed archive built at `cd44043` passed live readiness, the hosted quality pack and native Codex CLI delegation on Vibe 3.2.0.
-- **Latest worker trials:** both installed archives auto-refreshed to Vibe 3.2.0. The exact 2.2.2 release candidate passed three pack tasks on the first pass, and its timed-out total review passed a controlled follow-up. Installed 2.2.3 passed its full hosted pack and a native Codex CLI review and edit. See Evidence.
+- **Latest confirmed hosted Supervisor trials:** both installed archives auto-refreshed to Vibe 3.2.0. The exact 2.2.2 release candidate passed three pack tasks on the first pass, and its timed-out total review passed a controlled follow-up. Installed 2.2.3 passed its full hosted pack and a native Codex CLI review and edit. See Evidence.
+
+## Vibe 3.2.3 upgrade and GLM selection — 2026-12-14–15
+
+- The local Vibe CLI reported 3.2.3 after updating from 3.2.0. The connected Supervisor still reported 2.2.1 with a 3.1.0 pin manifest and preparation PASS for that older identity. Readiness had resolved the executable without verifying the updated files. No start tested that mismatch.
+- The original 2.2.3 archive was unavailable locally. A temporary build from commit `cd44043` had candidate identity `e7774f99ae9ff98bb5eb74091a435c9e564f0374bcb48d82ddf5316d78c7b00f`. Manifest generation for 3.2.3 succeeded. In both review and edit initialization, the default `mistral-medium-3.5` setting failed with an empty `config.active_model` read-back and a reported model of `mistral-large-4-0`. Explicitly selecting Large 4 passed preparation with zero findings (report SHA-256 `894f67fd4dd2f29d122a693289bfe094a7f8a03b21f6efab4ae7957f0940a571`).
+- The requested model is **GLM 5.3 Flash (Mistral Hosted, Free)**, alias `zai-glm-5-3-flash-vibe-free`, confirmed in the interactive config. Selecting that exact alias in the isolated preparation config failed in both modes with the same empty read-back and Large 4 reported (report SHA-256 `ed7d8e3095ef8884b155edf2c34a84eea781fde5b88c6bf7cb053353216bf38b`). This check used a placeholder key and sent no model turn. The Large 4 pass covers only that model and temporary build.
+- A separate user-supplied session report describes three initial blockers: workspace admission, a privacy review that refused the proposed external data transfer, and a session-log write failure. The user authorized anonymized context for that session. The report says a separate log directory cleared the logging blocker and two Vibe tasks completed using GLM 5.3 Flash Free. The coordinator flagged errors in the returned analysis. No permanent workspace configuration change was reported. Supervisor run IDs, backend route and a qualifying GLM preparation receipt remain unverified. No task content is needed to verify those technical claims.
 
 ## What works
 
@@ -50,7 +57,7 @@ Written and tested with the fake worker only, in 2.2.3 on `main`:
 - **A stalled stream can still cost a run.** Vibe retries once after 120 silent seconds. A stall after an edit's writes now keeps the patch (seen on 2026-11-29); a stall in mid-work still fails the run, and until 2.2.3 nothing retries it.
 - **A Vibe release can stop all work until the supervisor is fixed.** Two releases in a week did: preparation failed closed after each, and it took a person reading Vibe's source to find why. The released 2.2.1 cannot run on a current Vibe. 2.2.3 makes the blocker name the cause; it cannot make the fix.
 - **The desktop app's approval prompts have not been seen.** The command-line delegation passed with Codex's automatic approval review; with the approval policy `never`, Codex blocked the start before dispatch.
-- **Nothing shows Vibe itself refusing a denylisted path** since the denylist moved to the private configuration: the read-back shows Vibe holds it, and the approval handler refuses such a path either way.
+- **A synthetic denylist check passed.** Vibe policy denied a read of a synthetic `.env`; zero reads executed and the supervisor handler recorded no denial. Other denylisted paths were outside that check.
 - **Whether the account may use a model is known only at the first model call.** The run then fails within seconds with the true reason.
 - **The worker does not always stop when told.** It still tries the shell after the work is done, which costs a turn.
 - **Reviews with thinking off passed 8 of 10,** so `high` stays the default; the same review takes 18 to 62 seconds.
@@ -83,6 +90,8 @@ The 2.2.1 release candidate was built and verified on the worker machine on 2026
 
 ### On the worker machine
 
+**Current priority:** Diagnose why isolated preparation on Vibe 3.2.3 selects Large 4 with the GLM Free alias configured. Verify exact model read-back, matched preparation and a bounded hosted task on the intended installed candidate. Use a synthetic task and confirm the Supervisor run ID, model and result. Check the session-log destination and report whether the observed workaround is needed on the intended connection. The manually invoked 3.2.3 preparation failure does not exercise the automatic refresh diagnostic.
+
 Record every run with `quality-pack.mjs record` when it happens and commit the records under `research/evidence/`; a saved run is not there later. A new build needs its `prepare check --kit` once, until 2.2.3 prepares it by itself.
 
 1. **Retain the tested 2.2.2 archive.** Built from `45a0a07`, candidate `31e53626ff85348b6bc0df25504e3817f55224dc5922fca1fa662a65bfa9549b` differed from the November build. Installed preparation passed. The full Vibe 3.2.0 pack first passed three of four, and the same-limit total-review follow-up passed 9/9. Retain the exact archive for the owner’s publication decision.
@@ -108,7 +117,7 @@ Copy-rules stays open in the owning project: carry forward the undefined digest 
 The order and the reason for each step are in the [development strategy](planning/development-strategy.md#what-we-work-on).
 
 1. **Release 2.2.2** from `release/2.2.2`. The exact branch archive was built and checked. On the owner’s word, tag the branch head and publish that same archive from the worker machine. Set the release date in its changelog heading then.
-2. **Release 2.2.3.** All seven steps are written and on `main`: the counts, readiness that prepares itself, the Keychain key, the single retry, a failed preparation that names its cause, the Vibe 3.1.5 floor with one layout, and bundled skills by origin. It waits for the worker's trial on an installed archive (step 7 above). The retry, the named cause and a new bundled skill cannot be forced and stay "fake worker only" until they happen.
+2. **Release 2.2.3.** All seven steps are written and on `main`: the counts, readiness that prepares itself, the Keychain key, the single retry, a failed preparation that names its cause, the Vibe 3.1.5 floor with one layout, and bundled skills by origin. The installed-archive trial passed on Vibe 3.2.0 (step 7 above). Publication remains open. For a rollout targeting 3.2.3 with GLM Free, first resolve model selection and qualify that exact installation. The retry, the named cause and a new bundled skill cannot be forced and stay "fake worker only" until they happen.
 3. **A worker rule that spellings agree** where an option, key or field is defined, parsed and used, as its own five-run set after the brief's.
 4. **The correction's turn budget,** once a record shows where its 25 turns went.
 5. **The skill's templates and correction procedure as reference files.** The skill is at its size limit; the retry rule fitted only by cutting two sentences.
