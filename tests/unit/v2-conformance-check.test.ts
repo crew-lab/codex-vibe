@@ -336,7 +336,7 @@ describe('v2 conformance check against the scripted fake app-server', () => {
     expect(result.report.result).toBe('fail');
     expect(findingIds(result.report, 'fail')).toContain('model-not-selected');
     const finding = (result.report.findings as Json[]).find((item) => item.id === 'model-not-selected')!;
-    expect(finding.message).toBe('Vibe did not select the configured model "retired-model"; it reports "mistral-large-4-0". Vibe did not take the model entry the supervisor wrote.');
+    expect(finding.message).toBe('Vibe did not select the configured model "retired-model"; it reports "mistral-large-4-0".');
     expect(at(result.report, 'gates.model-selection.selected')).toBe(false);
   }, 60_000);
 

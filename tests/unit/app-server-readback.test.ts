@@ -321,7 +321,7 @@ describe('compareReadback on unit inputs', () => {
     assign(fallenBack.effective as Json, ['config', 'models', 'mistral-large-4-0', 'thinking'], 'off');
     const mismatches = compareReadback(plan.expectation, observe(fallenBack), { checkThinking: true });
     expect(paths(mismatches)).toEqual(['config.active_model', 'runtime.config.activeModel.alias']);
-    expect(modelNotSelectedMessage(mismatches[1]!)).toBe('Vibe did not select the configured model "zai-glm-5-3-flash-vibe-free"; it reports "mistral-large-4-0". Vibe did not take the model entry the supervisor wrote.');
+    expect(modelNotSelectedMessage(mismatches[1]!)).toBe('Vibe did not select the configured model "zai-glm-5-3-flash-vibe-free"; it reports "mistral-large-4-0".');
     expect(modelNotSelectedMessage({ path: 'runtime.config.activeModel.alias', expected: 'zai-glm-5-3-flash-vibe-free', actual: undefined })).toContain('it reports no active model.');
   });
 });

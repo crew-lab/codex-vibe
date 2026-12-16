@@ -894,7 +894,7 @@ describe('app-server backend: startup failures', () => {
     const failure = await rejection(harness.start());
 
     expect(failure).toMatchObject({ code: 'VSUP_BACKEND_ERROR', retryable: false, details: { reason: 'model_not_selected', classification: 'configuration', configured_model: 'zai-glm-5-3-flash-vibe-free', active_model: 'mistral-large-4-0' } });
-    expect(failure.message).toContain('Vibe did not take the model entry the supervisor wrote.');
+    expect(failure.message).toContain('Vibe did not select the configured model');
     expect(failure.remediation).toBe(REASON_REMEDIATION.model_not_selected);
     expect(failure.details?.fields).toEqual(expect.arrayContaining(['runtime.config.activeModel.alias', 'config.active_model']));
     expect(harness.frames('config/model/write')).toHaveLength(0);

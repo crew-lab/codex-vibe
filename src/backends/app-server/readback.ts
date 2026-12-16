@@ -151,7 +151,7 @@ function formatValue(value: unknown): string {
 
 export function modelNotSelectedMessage(mismatch: ReadbackMismatch): string {
   const reported = mismatch.actual === undefined ? 'no active model' : formatValue(mismatch.actual);
-  return `Vibe did not select the configured model ${formatValue(mismatch.expected)}; it reports ${reported}. Vibe did not take the model entry the supervisor wrote.`;
+  return `Vibe did not select the configured model ${formatValue(mismatch.expected)}; it reports ${reported}.`;
 }
 
 export type IssueRedactor = (text: string) => string;
