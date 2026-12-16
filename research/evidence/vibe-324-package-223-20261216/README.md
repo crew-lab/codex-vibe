@@ -33,3 +33,10 @@ Resumed at handoff step 2 on `66e0f9f`, which adds the step 1 evidence to source
 - Readiness first returned `VSUP_PREPARING`. The next call returned eligible, with matching no-inference preparation passed, an available slot, and no blockers.
 - Generated the stock review request from the quality pack against a fresh synthetic fixture. Grant registration stopped with `VSUP_INVALID_ARGUMENT: Cannot read request: link`. The supplied request path passed through the macOS temporary-directory symlink. Resume with the canonical request path.
 - No grant was issued, no worker run started, and no run export was available to the quality-pack recorder. The sequence stopped before dispatch or any later trial.
+
+## Stock review and invalid-model trial
+
+- Step 3 passed. The canonical request path allowed authorization. On the native Codex connection, run `405ae454-6533-4833-bd20-bc3fc49cb098` used the GLM Free configuration with high thinking, read exactly the three named files, ended normally in 7.4 seconds, and passed all four quality-pack checks. See [review-stock.json](review-stock.json).
+- Step 4 failed its diagnostic acceptance criterion. A separate supervisor connection selected `handoff-invalid-model-20261216` and passed readiness. Run `d9a62abf-c4a0-4ae9-b6ba-c3811e6e5cd8` made one model call and read no files. The provider returned HTTP 400, type `invalid_model`, code `1500`, and message `Invalid model: handoff-invalid-model-20261216`.
+- The supervisor returned code `VSUP_BACKEND_ERROR`, no classified reason, and message `The Vibe backend reported a turn error (backend_error).` It marked the error retryable and advised `Inspect backend diagnostics and retry if the problem is transient.` The model was named only in the provider detail, and the remediation did not say to change `vibe_model`. See [invalid-model.json](invalid-model.json).
+- Both runs were closed and recorded. Stopped at step 4, with no retry and no later trials.
