@@ -2,7 +2,7 @@
 
 ## 2.2.3 — unreleased
 
-The supervisor repairs what it can prove safe, stops only for what needs the owner, and says why when it stops. Vibe 3.1.5 is the minimum.
+The supervisor repairs what it can prove safe, stops only for what needs the owner, and says why when it stops. It runs on current Vibe: the minimum is 3.2.4, and the model is named by an entry the supervisor writes. 2.2.2 was never published; its changes are part of this release.
 
 ### Added
 
@@ -13,56 +13,45 @@ The supervisor repairs what it can prove safe, stops only for what needs the own
 - A preparation that fails says why. Vibe's runtime issues appear whole in the finding (the first five, 360 characters each, redacted before they are cut), in the no-inference preparation and in a run's `readback_mismatch`. The readiness blocker for a failed preparation carries `settings_change`, one sentence naming the settings the new worker version added or removed, and keeps it after a restart.
 - A bundled Vibe skill is accepted by its origin, not by a list of names ([ADR 0006](docs/adr/0006-bundled-vibe-skills.md), amended): source `plugin`, scope `builtin`, no registry, a well-formed `vibe:` name that does not repeat. A Vibe release that ships one more bundled skill no longer fails every preparation and run; a name this build has not seen is listed in the warning after an automatic refresh.
 - The coordinator skill says that a `completed` edit is judged by its acceptance contract and the coordinator's checks whatever `stop_reason` says, so a patch kept after a late provider error is not rejected for not ending with `end_turn`.
-
-### Changed
-
-- The minimum Vibe is 3.1.5 (it was 3.1.2), and nothing in the supervisor depends on which Vibe version is installed. Every run uses one layout: the tool denylist in the run's private Vibe configuration, an agent profile that carries only `permission = "ask"`, and the current setting names. A configuration whose `vibe_version` is below 3.1.5 is refused with the new minimum; remove the line or raise it. For an older Vibe use 2.2.2.
-- A refresh that could not run, and so wrote no receipt, is reported for a minute before the same refresh is tried again, as a refused pin already is. A different refresh that becomes due in that minute starts at once.
-
-### Fixed
-
-- The no-inference preparation fails when Vibe's `config/read` reports no hook count or no skill count, as every run already does. Before, preparation read a missing count as zero and could pass a worker that each run then rejected.
-
-## 2.2.2 — 2026-11-27
-
-A worker update no longer stops work until someone repairs it by hand.
-
-### Added
-
-- Worker updates repair themselves at readiness. When Vibe's installed version differs from its pin manifest, up or down, stable and at or above the minimum, the next workspace readiness check writes a new manifest (only when every installed file matches the sha256 in Vibe's `RECORD`) and re-runs the no-inference preparation; for agy a version change re-runs the preparation. Readiness returns the retryable `VSUP_PREPARING` meanwhile, and `wait_seconds` (0 to 300) in workspace mode waits for it. A half-finished install is retried for up to two minutes and then reported as damaged until it changes. A start never triggers a refresh and is refused during one with `attempt_consumed: false`. A new supervisor build (the re-pin still happens), a failed preparation, a `RECORD` row without a hash, a changed worker under the same version and a version below the minimum still need the owner, and the blocker says what to run and names the files at fault ([preparation](docs/preparation.md#after-a-worker-update)).
+- A daily check against the newest Vibe (`.github/workflows/vibe-canary.yml`): it installs the newest release, pins it and runs the no-inference preparation, with no account key. A Vibe release that breaks something the supervisor sets or reads back is found the same day, with the finding in the log.
+- `quality-pack.mjs record` records a failed run that has no answer or patch, with `passed: false` and the same duration, error, usage and worker fields as any record.
+- Worker updates repair themselves at readiness. When Vibe's installed version differs from its pin manifest, up or down, stable and at or above the minimum, the next workspace readiness check writes a new manifest (only when every installed file matches the sha256 in Vibe's `RECORD`) and re-runs the no-inference preparation; for agy a version change re-runs the preparation. Readiness returns the retryable `VSUP_PREPARING` meanwhile, and `wait_seconds` (0 to 300) in workspace mode waits for it. A half-finished install is retried for up to two minutes and then reported as damaged until it changes. A start never triggers a refresh and is refused during one with `attempt_consumed: false`. A failed preparation, a `RECORD` row without a hash, a changed worker under the same version and a version below the minimum still need the owner, and the blocker says what to run and names the files at fault ([preparation](docs/preparation.md#after-a-worker-update)).
 - Readiness reports `effective_limits` (`max_turns`, `timeout_seconds` for the operation), `worker` (`backend`, `version`, and `refreshed` after an automatic refresh) and `worker_refresh`. After an automatic refresh, readiness and the runs it admits warn that hosted quality has not been re-run on the new version.
 - The running build is recorded at start: if the installed supervisor files change afterwards, `build` joins `boot_drift` and readiness and starts refuse with `VSUP_RESTART_REQUIRED`; files that cannot be read are a retryable `VSUP_INVALID_STATE` (`build_unreadable`). `candidate.sha256` and `expected_candidate` describe the running build; a build unreadable at start leaves them unknown and readiness warns.
 - `pin-manifest --force` writes atomically and keeps replaced manifests in `pin-history/` (the newest three per manifest); `pin-manifest` warns when `RECORD` rows have no hash or files differ from their row.
 - `prepare check`, the automatic refresh and `pin-manifest --force` on the configured manifest share `preparation.lock`. The receipt records `worker_version`; a refresh's receipt also `origin` and `previous_worker_version`.
 - A Vibe preparation that times out or produces no report is a finished failure with the finding `conformance_timeout` or `conformance_no_report`, and is not retried; one interrupted by a shutdown or an outside signal is.
 - A run's result warns (`worker_updated_during_run`) when the worker was updated during the run or cannot be re-read after it. A run whose launch never started says in `next_action` that the task was never sent, and its status, result and a start that waited carry the `task_authorize` command.
-
-- The supervisor names the Vibe model. `vibe_model` (default `mistral-medium-3.5`) is set as Vibe's `active_model` for every run and the read-back requires Vibe to report that alias, at a start, after a compaction and in the no-inference preparation check. A Vibe release that changes its default model no longer changes the model a run uses; a Vibe that does not offer the alias fails before the first turn with `model_not_selected` and names the setting. Readiness reports the alias as `worker.model`, and exports record it as the requested model.
-- A provider refusal that is not about the API key, such as a model the account's plan does not include, is reported as `VSUP_BACKEND_ERROR` with `details.reason: provider_refused`, the model and the provider's sentence, and no longer as a rejected key. It is recognised by its HTTP 403 status or by the sentence Vibe 3.1.3 and later use for it; a turn error's `details` now carry `http_status` when Vibe reports one.
-
+- The supervisor names the Vibe model. `vibe_model` is the model id the Mistral API serves (default `zai-glm-5-3-flash-vibe-free`, Mistral's free hosted GLM 5.3 Flash). The supervisor writes that model's entry into the run's private Vibe configuration, sets it as `active_model`, and the read-back requires Vibe to report it, at a start, after a compaction and in the no-inference preparation check. Vibe's own model list and catalog no longer decide: Vibe 3.2.2 stopped shipping the earlier default as a built-in model and every start was refused. A model the account cannot use is the provider's refusal at the first model call. The entry carries no price, so `limits.max_cost_usd` refuses such a run (`price_unavailable`) and a root's daily budget counts nothing for it; token limits hold. Readiness reports the model as `worker.model`, and exports record it as the requested model.
+- A provider refusal that is not about the API key, such as a model the account's plan does not include, is reported as `VSUP_BACKEND_ERROR` with `details.reason: provider_refused`, the model and the provider's sentence, and no longer as a rejected key. It is recognised by its HTTP 403 status or by the sentence Vibe uses for it; a turn error's `details` now carry `http_status` when Vibe reports one.
 - Vibe's provider waits and project context are the supervisor's. Every run sets `api_timeout` to 300 seconds, `api_stream_idle_timeout` to 120 and `api_retry_max_elapsed_time` to 180, below the run's own no-progress limit, turns `include_project_context` off, and reads all four back. A stalled answer is retried after two minutes instead of five, and Vibe no longer adds the path, branch and recent commit subjects after the supervisor's rules.
 - Failures say what happened and what to do. Vibe's `usage_limit`, `credential_unavailable` (retryable) and `pricing_unavailable` have their own `details.reason`; `provider_refused`, `model_not_selected` and these three carry a remedy that names the action. A run that reaches its deadline or its no-progress limit while Vibe was retrying the provider says so (`provider_retrying`, with the retry category). A failed run whose task reached the worker says in `next_action` that its grant is spent, points to `diff.patch` when an edit changed files, and returns `task_authorize` when the failure is retryable. Readiness warns about the last provider refusal on the configured model and stays eligible.
 - Quality pack: `edit-stock-export`, a four-file command-line edit with a required kebab-case flag, an exact error message and tests that need a temporary directory, judged by hidden tests that run the result. An empty edit patch now gets a failing verdict instead of stopping the checker.
-
 - A finished edit is kept after a late provider failure. When a Vibe edit's turn fails with `backend_error`, `incomplete_stream` or `rate_limit` (with no HTTP status, or a 5xx, 408, 409, 425 or 429) after the final audit confirmed at least one write, the run completes with `stop_reason: provider_error` and a warning, and its contract and checks judge the patch, as at a deadline or a turn limit. Reviews, a failure before any write, an unclean audit, and account or configuration failures still fail.
 - A context compaction no longer fails the run by itself: compaction `checkpoint` history entries are dropped and counted (`dropped_compaction_checkpoints`), provided the history read at the end still holds every entry seen before the compaction (`history_incomplete_after_compaction` otherwise). Checkpoints of other kinds and `notice` entries still fail closed.
 - A worker refresh says what changed. After an automatic Vibe refresh the warning and `worker.refreshed.settings` name the top-level Vibe settings the new version added or removed; it never blocks.
-- `vibe_edit_thinking` (`off` by default, or `high`): the thinking level of an edit session, boot-bound and read back like `vibe_review_thinking`. Not yet measured on a worker.
+- `vibe_edit_thinking` (`high` by default, or `off`): the thinking level of an edit session, boot-bound and read back like `vibe_review_thinking`. On the hard edit, `high` passed 4 of 5 against 1 of 5 with it off. On a model that cannot turn reasoning off, `off` runs at the model's lowest level.
 - `doctor` checks the Codex registration (the Node binary, the CLI path, `--config`, and a `tool_timeout_sec` of at least 360) and names the `setup` command that fixes it; a missing registration is a warning. The README registers the server with `setup`.
 - Quality-pack records carry the duration, cached tokens, tool calls by kind, the error code and reason, warnings, the verification status and retry notices; `runs export` adds `retries` and `tool_calls_by_kind`.
 
-### Fixed
-
-- Vibe 3.1.5 runs: the tool denylists go into the run's private Vibe configuration, and the model-catalog setting uses its new name. Without this, preparation failed on Vibe releases after 3.1.3 and no run could start. The fix was tested on 3.1.5.
-
 ### Changed
 
+- The minimum Vibe is 3.2.4 (it was 3.1.2), and nothing in the supervisor depends on which Vibe version is installed. Every run uses one layout: the tool denylist and the model's entry in the run's private Vibe configuration, an agent profile that carries only `permission = "ask"`, and the current setting names. A configuration whose `vibe_version` is below the minimum is refused with the new minimum; remove the line or raise it.
+- A refresh that could not run, and so wrote no receipt, is reported for a minute before the same refresh is tried again, as a refused pin already is. A different refresh that becomes due in that minute starts at once.
 - The `edit-stock-export` brief gives the `parseArgs` option key, the expected file content and both error messages as literals; four stand-in workers passed it. The hidden checker and the contract are unchanged, but the task hash changed, so the exports of 2026-11-19 no longer `record` against it.
 - The coordinator skill states each rule once and its links work outside this repository; the Codex agent file holds only its role, its prohibitions and its own steps, and follows the skill. A brief that describes a flag or an exact output gives the exact command line and bytes.
 - A correction continues from the rejected patch. The coordinator skill and the Codex agent start it on an unreferenced commit that holds the base and the earlier patch, with a contract narrowed to what the correction must change, and validate the base plus both patches. Before accepting any edit the coordinator runs the task's focused tests and its documented reproduction, whatever the contract says. An edit or a correction leaves `max_turns` unset; the 12-turn figure is for a review of two or three files.
 - `examples/config.toml` no longer repeats the limits, so a copied example cannot freeze an older default (it held 20 turns against the default of 25).
 - The preparation receipt binds only the boot-bound settings, not `excluded_globs`, `budgets` or workspace roots. Every existing receipt goes stale once.
 - The coordinator skill and the Codex agent wait through `VSUP_PREPARING`, ask for a restart on `VSUP_RESTART_REQUIRED`, compare `server_version` with the expected build, and no longer ask for a manual `prepare check` before each dispatch.
+
+### Fixed
+
+- The no-inference preparation fails when Vibe's `config/read` reports no hook count or no skill count, as every run already does. Before, preparation read a missing count as zero and could pass a worker that each run then rejected.
+
+### Removed
+
+- The supervisor no longer sets `enable_auto_update`: Vibe 3.2.4 removed the setting, which never had an effect. `enable_update_checks` stays off.
 
 ## 2.2.1 — 2026-11-15
 
