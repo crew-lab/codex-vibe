@@ -27,7 +27,7 @@ function oldRun(): Record<string, unknown> {
 }
 
 describe('reported model and price provenance', () => {
-  it('distinguishes unavailable prices and unknown cost from genuine configured zero prices', () => {
+  it('reports missing prices and a price of zero as unknown cost, and a real price as a cost', () => {
     const missing = toUsageState(usageFromStats(null, stats(), null));
     expect(missing).toMatchObject({ priceAvailability: 'unavailable', priceSource: 'runtime/read', costAvailability: 'unavailable' });
     expect(missing.cost).toBeUndefined();
@@ -36,7 +36,11 @@ describe('reported model and price provenance', () => {
     expect(reportUsage(missing)?.cost).toBeUndefined();
 
     const zero = toUsageState(usageFromStats(null, stats({ inputPricePerMillion: 0, outputPricePerMillion: 0, cachedInputPricePerMillion: 0 }), null));
-    expect(zero).toMatchObject({ priceAvailability: 'available', priceSource: 'runtime/read', costAvailability: 'available', costSource: 'runtime-stats-prices', cost: { amount: 0, authoritative: false } });
+    expect(zero).toMatchObject({ priceAvailability: 'unavailable', costAvailability: 'unavailable' });
+    expect(zero.cost).toBeUndefined();
+
+    const priced = toUsageState(usageFromStats(null, stats({ inputPricePerMillion: 0, outputPricePerMillion: 2, cachedInputPricePerMillion: 0 }), null));
+    expect(priced).toMatchObject({ priceAvailability: 'available', priceSource: 'runtime/read', costAvailability: 'available', costSource: 'runtime-stats-prices', cost: { amount: 0, authoritative: false } });
   });
 
   it('labels thinking as matched, drifted, or unavailable against captured request provenance', () => {

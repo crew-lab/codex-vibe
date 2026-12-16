@@ -142,7 +142,8 @@ describe('usage faults', () => {
     expect(new UsageTracker(stats({ outputPricePerMillion: null }), { maxCost: 1 }).fault).toMatchObject({ kind: 'price_unavailable' });
     expect(new UsageTracker(stats({ inputPricePerMillion: null }), { maxTokens: 5 }).fault).toBeNull();
     expect(new UsageTracker(stats(), { maxCost: 1 }).fault).toBeNull();
-    expect(new UsageTracker(stats({ inputPricePerMillion: 0, outputPricePerMillion: 0 }), { maxCost: 1 }).fault).toBeNull();
+    expect(new UsageTracker(stats({ inputPricePerMillion: 0, outputPricePerMillion: 0 }), { maxCost: 1 }).fault).toEqual({ kind: 'price_unavailable', ceiling: 1 });
+    expect(new UsageTracker(stats({ inputPricePerMillion: 0, outputPricePerMillion: 2 }), { maxCost: 1 }).fault).toBeNull();
   });
 
   it('flags prices that disappear mid-run', () => {

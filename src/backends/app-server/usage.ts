@@ -41,14 +41,16 @@ function finiteNonNegative(value: number | null): number | null {
 export function tokenCost(promptTokens: number, completionTokens: number, cachedTokens: number | null, prices: TokenPrices): number | null {
   const input = finiteNonNegative(prices.inputPerMillion);
   const output = finiteNonNegative(prices.outputPerMillion);
-  if (input === null || output === null) return null;
+  if (input === null || output === null || (input === 0 && output === 0)) return null;
   const cachedPrice = finiteNonNegative(prices.cachedInputPerMillion) ?? input;
   const cached = Math.min(Math.max(cachedTokens ?? 0, 0), promptTokens);
   return ((promptTokens - cached) * input + cached * cachedPrice + completionTokens * output) / TOKENS_PER_PRICE_UNIT;
 }
 
 function pricesAvailable(prices: TokenPrices): boolean {
-  return finiteNonNegative(prices.inputPerMillion) !== null && finiteNonNegative(prices.outputPerMillion) !== null;
+  const input = finiteNonNegative(prices.inputPerMillion);
+  const output = finiteNonNegative(prices.outputPerMillion);
+  return input !== null && output !== null && (input > 0 || output > 0);
 }
 
 export function turnBackstop(maxTurns: number, margin = DEFAULT_TURN_BACKSTOP_MARGIN): number {
@@ -116,7 +118,7 @@ export function detectRegression(previous: AgentStats, current: AgentStats): Usa
 
 export function describeUsageFault(fault: UsageFault): string {
   if (fault.kind === 'price_unavailable') {
-    return `A cost ceiling of ${fault.ceiling} USD is configured, but Vibe reports no input and output price for the active model, so the ceiling cannot be enforced.`;
+    return `A cost ceiling of ${fault.ceiling} USD is configured, but Vibe reports no price for the active model (the model entry the supervisor writes carries none), so the ceiling cannot be enforced. Remove limits.max_cost_usd or use limits.max_tokens.`;
   }
   const observed = Number.isNaN(fault.observed) ? 'missing' : String(fault.observed);
   return `Vibe reported the ${fault.counter} counter going backwards outside a session handoff (${fault.previous} then ${observed}), so usage and budgets can no longer be trusted.`;
