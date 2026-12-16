@@ -26,3 +26,10 @@ Resumed at handoff step 2 on `66e0f9f`, which adds the step 1 evidence to source
 - `pin-manifest` passed for Vibe 3.2.4 and recorded 1,061 installed files. The installed package's RECORD SHA-256 was `34c23f13a843528ab8a5f929d3d566798c880e7ed3701cc8311009f390a97533`.
 - The installed 2.2.3 candidate's `doctor` exited 0. The installed Vibe matched the pin, all six allowed roots resolved, and the Codex registration matched the candidate executable and configuration with a 600-second tool timeout. Authentication is intentionally unverified by doctor.
 - Step 2 awaits the owner's Codex restart. Readiness and the stock review have not run.
+
+## Step 3 after Codex restart
+
+- The native Codex connection reported supervisor 2.2.3, candidate SHA-256 `6ce7930b21bba4163fcb494a46c19db3155627bde67d76b58973647f21e07d23`, and Vibe 3.2.4 with model `zai-glm-5-3-flash-vibe-free`.
+- Readiness first returned `VSUP_PREPARING`. The next call returned eligible, with matching no-inference preparation passed, an available slot, and no blockers.
+- Generated the stock review request from the quality pack against a fresh synthetic fixture. Grant registration stopped with `VSUP_INVALID_ARGUMENT: Cannot read request: link`. The supplied request path passed through the macOS temporary-directory symlink. Resume with the canonical request path.
+- No grant was issued, no worker run started, and no run export was available to the quality-pack recorder. The sequence stopped before dispatch or any later trial.
