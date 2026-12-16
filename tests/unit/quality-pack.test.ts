@@ -351,6 +351,7 @@ describe('quality pack record', () => {
     const record = JSON.parse((await exec(process.execPath, [script, 'record', 'review-total', '--export', directory])).stdout) as Record<string, unknown>;
     expect(record).toMatchObject({
       execution_state: 'failed',
+      passed: false,
       duration_seconds: 343.4,
       error: { code: 'VSUP_BACKEND_ERROR', reason: 'provider_retrying', error_code: 'stream_idle_timeout', retryable: true },
       warnings: ['Verification stayed incomplete.'],

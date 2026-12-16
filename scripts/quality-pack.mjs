@@ -218,7 +218,7 @@ async function record(id, args) {
   const result = {
     task: id,
     task_hash_matched: true,
-    passed: verdict.passed,
+    passed: verdict.passed && !runEndedUnfinished,
     checks: verdict.checks,
     ...(verdict.not_checked === undefined ? {} : { not_checked: verdict.not_checked }),
     ...(answer === undefined ? {} : { answer }),
