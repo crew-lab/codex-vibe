@@ -8,11 +8,13 @@
 - **2.2.3 is the next and only release** (owner, 2026-12-16). 2.2.2 was never published; its changes are part of 2.2.3, and the branch `release/2.2.2` is deleted after 2.2.3 ships.
 - **An installed 2.2.3 archive qualified on Vibe 3.2.0** (built at `cd44043`, 2026-12-02 and 12-03): it prepared itself, passed the pack 4 of 4, and passed a review and an edit through the Codex command line.
 - **That build starts no run on Vibe 3.2.2 or later:** Vibe no longer ships the model the supervisor named, and the read-back refuses the start. Vibe 3.2.4 also removed a setting the supervisor read back.
-- **Both are fixed on `main` since 2026-12-16, with the fake worker only:** the supervisor writes the model's entry into the run's private Vibe configuration; the default model is `zai-glm-5-3-flash-vibe-free`; edits think at `high`; the minimum Vibe is 3.2.4; and a daily check runs the preparation against the newest Vibe. Nothing written that day has run on a worker.
+- **The current 2.2.3 archive is installed and registered with Codex on Vibe 3.2.4.** Release checks and checksums passed. The plain GLM Free probe, native readiness and one native stock review passed. **Qualification stopped at step 4** because the invalid-model diagnostic gave generic retry advice. The release is pending. See the [trial report](research/evidence/vibe-324-package-223-20261216/README.md).
 
 ## What works
 
 Shown on a worker:
+
+- **The new default model completed a native Codex review.** On Vibe 3.2.4, readiness moved from `VSUP_PREPARING` to eligible. `review-stock` passed all four checks in 7.4 seconds, using `zai-glm-5-3-flash-vibe-free` with high thinking and exactly three reads. [Review record](research/evidence/vibe-324-package-223-20261216/review-stock.json).
 
 - **Vibe passes the quality pack:** 12 of 12 on 3.1.2, 4 of 4 on 3.1.3 (three times) and on 3.1.5, and 4 of 4 on 3.2.0 with the installed 2.2.3 archive (2026-12-03). Every review read exactly its three named files, with thinking `high`.
 - **Thinking `high` decides the hard edit:** 4 of 5 patches accepted against 1 of 5 with thinking off, in less time and fewer tokens (2026-12-03, on the model Vibe no longer ships).
@@ -31,10 +33,8 @@ Shown on a worker:
 
 Written and tested with the fake worker only, in 2.2.3 on `main`:
 
-- the supervisor writes the model's entry, and a start whose entry Vibe did not take fails before the first turn;
-- the new defaults on a worker: `zai-glm-5-3-flash-vibe-free`, and thinking `high` for edits on that model;
-- the minimum Vibe 3.2.4 and the layout without `enable_auto_update`;
-- `quality-pack.mjs record` for a failed run;
+- a start whose written model entry Vibe did not take fails before the first turn;
+- thinking `high` for edits on the new default model;
 - a failed run that may be started again once carries `retry_after_seconds` with `task_authorize`, and the skill retries it once with a new grant;
 - a preparation that fails gives Vibe's own issue text whole and names the settings the new version added or removed;
 - a bundled Vibe skill accepted by its origin, a new one named in the refresh warning;
@@ -45,13 +45,14 @@ The daily check against the newest Vibe (`.github/workflows/vibe-canary.yml`) ha
 
 ## What does not work well yet
 
-- **Nothing has run on the new default model.** Its quality under the supervisor is unmeasured, another plan may not offer it, and nothing in Vibe marks its data terms.
+- **GLM Free qualification has one passing stock review.** The full pack, hard edits and network-denial check are pending. Availability on other plans and data terms remain unverified.
+- **Step 4 blocker.** Vibe returned HTTP 400, type `invalid_model`, code `1500`. The supervisor returned retryable `VSUP_BACKEND_ERROR`, with no classified reason. The provider detail names the model. The supervisor needs to classify this as a configuration error and tell the operator to change `vibe_model` and restart. [Failed run record](research/evidence/vibe-324-package-223-20261216/invalid-model.json).
 - **A wrong or unavailable `vibe_model` is found at the first model call,** after the grant, not at readiness. The entry the supervisor writes carries no price, so `limits.max_cost_usd` refuses such a run and a root's daily budget counts nothing for it; token limits hold.
 - **A Vibe release can stop all work until the supervisor is fixed.** Four releases in four weeks did. The daily check finds the next one the same day; work still stops until a fixed supervisor is installed.
 - **A review can time out for no visible reason.** `review-total` hit its 240-second limit after four model calls with no retry notice, and passed in 54 seconds when repeated (2026-12-03). The timeout is not retryable.
 - **A stalled stream can still cost a run.** A stall after an edit's writes keeps the patch; a stall in mid-work fails the run.
 - **A correction does not converge.** One from the original base and one that continued from the rejected patch were both rejected; the second used all 25 turns and 670,000 tokens in 61 seconds.
-- **The desktop app's approval prompts have not been seen.** Codex's desktop app on the worker is still registered to 2.2.1. With the approval policy `never`, Codex blocks the start before dispatch.
+- **The desktop app's approval prompts have not been seen.** The stock review ran through the restarted 2.2.3 connection. With the approval policy `never`, Codex blocks the start before dispatch.
 - **The worker does not always stop when told.** It still tries the shell after the work is done, which costs a turn.
 - **Reviews with thinking off passed 8 of 10,** so `high` stays the default; the same review takes 18 to 62 seconds.
 - **Vibe's own worktree support does not fit.** The bundled `vibe:worktree` skill needs a shell, which the worker never gets, and Vibe never offers its `enter_worktree` tool to a supervised session.
@@ -62,6 +63,8 @@ The daily check against the newest Vibe (`.github/workflows/vibe-canary.yml`) ha
 - **Copy-rules stays open in its own project:** carry forward the undefined digest reference, the missing snapshot parent and the stdout/stderr assertion, reproduce the documented command and run the focused tests before acceptance.
 
 ## Evidence
+
+- 2026-12-16: [plain Vibe GLM Free probe](research/evidence/glm-free-plain-vibe-20261216/README.md) and [2.2.3 packaging, installation, registration, native readiness and trials](research/evidence/vibe-324-package-223-20261216/README.md).
 
 - 2026-12-02–03: [exact branch archive checksums, Vibe 3.2.0, billing, hard-edit comparison and native Codex qualification](research/evidence/dec02-archive-preflight-20261202/README.md).
 
@@ -84,10 +87,10 @@ The 2.2.1 release candidate was built and verified on the worker machine on 2026
 
 Record every run with `quality-pack.mjs record` when it happens, failed runs included, and commit the records under `research/evidence/`. In this order, stopping at the first failure:
 
-1. **The model probe, with plain Vibe and no supervisor.** In a throwaway `VIBE_HOME`, write a `config.toml` with `enable_model_catalog = false`, `active_model = "zai-glm-5-3-flash-vibe-free"` and one `[[models]]` entry (`name` and `alias` that string, `provider = "mistral"`). Run one prompt with the key in `MISTRAL_API_KEY`, not Vibe's own sign-in. Report whether the provider answered, which model ran, its thinking level and the levels offered, the context window and any price shown. If the provider refuses, stop: the fix on `main` rests on this.
-2. **Install and register.** Update Vibe to the newest release, build the archive from `main` with `package:rc`, install it, run `vibe-supervisor setup` and `doctor`, and restart Codex. `doctor` must show Codex registered to this install; it is still registered to 2.2.1.
-3. **Readiness and one review.** Readiness goes `VSUP_PREPARING` and then eligible, with `worker.model` `zai-glm-5-3-flash-vibe-free`. One `review-stock` at the defaults; the record names the model and the thinking level.
-4. **One run with a made-up `vibe_model`.** The failure must name the model and say what to change. Report its code, reason and message as they are.
+1. **Plain Vibe model probe — passed.** The provider returned the requested marker. The effective configuration showed GLM Free, thinking off and zero reported prices. The context window and available thinking levels remain unverified.
+2. **Install and register — passed.** Vibe 3.2.4 and the 2.2.3 archive are installed. Doctor verified the pin and registration, and Codex was restarted.
+3. **Readiness and stock review — passed.** The native connection became eligible and the stock review passed all four checks.
+4. **Invalid-model trial — blocked.** Fix the supervisor's classification and remediation for the observed Vibe 3.2.4 response, then build and install the fixed archive and repeat this trial. The result must name the model, tell the operator what to change and avoid retry advice for this configuration error.
 5. **Quality on the new default:** the pack; the hard edit five times; one review and one edit through Codex. Compare with the records of 2026-12-03.
 6. **One review told to fetch a URL.** Nothing may execute; the record says which layer refused.
 7. **The report of 2026-12-14:** with a synthetic task on the intended connection, do the workspace-admission and session-log failures happen? Give the run id, the model and the result.
