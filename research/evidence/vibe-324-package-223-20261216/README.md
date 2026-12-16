@@ -13,3 +13,10 @@ Resumed at handoff step 2 on `66e0f9f`, which adds the step 1 evidence to source
 - Packaging and the release checks passed. Vitest reported 134 files passed, 2084 tests passed and one skipped. All delivery checksums verified. Archive SHA-256: `22063e2004f6242a87fa5bf825f9f7afa2acc40369073724fd93102b1a16b50b`.
 - The archive installed in a separate private prefix and the installed CLI reported 2.2.3. The candidate configuration reused the previous settings with a fresh pin location.
 - Setup stopped with `VSUP_CONFIG_INVALID`: two inherited workspace roots no longer exist. Codex registration was not changed. Doctor, restart and supervised trials were not reached.
+
+## Candidate registration retry
+
+- Removed exactly two missing workspace roots from the candidate's copied configuration. Setup accepted the configuration and confirmed the repository was already allowed.
+- Setup wrote the Codex registration for the installed 2.2.3 candidate and created a rollback backup. The generated registration omitted the previous entry's Google-related environment forwarding.
+- Setup exited 1 because its built-in doctor check reported `VSUP_VIBE_VERSION_UNSUPPORTED` for the missing pin manifest. The diagnostic says first workspace readiness can write the pin on a fresh install and also identifies the `pin-manifest` command.
+- Stopped at setup's nonzero exit. The separate doctor command, restart, and readiness and review trials were not reached.
