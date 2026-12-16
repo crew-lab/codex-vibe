@@ -262,6 +262,18 @@ describe('Vibe worker refresh at readiness', () => {
     expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe(nextVibe);
   }, 60_000);
 
+  it('gives no prepare-check command beside a version blocker, since it could not pass', async () => {
+    const box = await vibeBox({ versions: [minimumVibe, laterVibe], initial: laterVibe, minimum: nextVibe });
+    const manager = box.manager();
+    await box.swap(minimumVibe);
+    await rm(receiptPath(box.config, box.state));
+    const report = await readiness(manager, box.workspace, 5);
+    expect(codes(report)).toContain('VSUP_VIBE_VERSION_UNSUPPORTED');
+    expect(codes(report)).toContain('VSUP_INVALID_STATE');
+    for (const blocker of report.blockers) expect(blocker.details ?? {}).not.toHaveProperty('prepare_check');
+    expect(box.calls).toHaveLength(0);
+  }, 60_000);
+
   it('refuses a version below the minimum without refreshing', async () => {
     const box = await vibeBox({ versions: [minimumVibe, laterVibe], initial: laterVibe, minimum: nextVibe });
     const manager = box.manager();

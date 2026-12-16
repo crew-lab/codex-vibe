@@ -925,7 +925,7 @@ export class RunManager {
       return { field: { status: answer.retryable ? "install_unsettled" : "install_damaged", reason: pinReason, ...files }, ...(answer.retryable ? { waitFor: "install" as const } : {}) };
     }
     if (action === "none") {
-      this.annotatePreparationBlocker(unprepared, observed.facts, replace, observed.workerVersion);
+      if (!pinBlocker) this.annotatePreparationBlocker(unprepared, observed.facts, replace, observed.workerVersion);
       return {};
     }
     const hold: RefreshHold | null = !observed.policy ? "config_unreadable" : observed.policy.buildUnreadable ? "build_unreadable" : refreshHold({ stopping: this.stopping, bootDrift: observed.policy.bootDrift, configPath: this.policy.configPath, busy: this.activeSlots > 0 || this.startPreparations.size > 0 });
