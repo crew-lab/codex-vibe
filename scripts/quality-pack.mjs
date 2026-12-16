@@ -196,9 +196,14 @@ async function record(id, args) {
   }
   const answerFile = path.join(root, 'answer.txt');
   const patchFile = path.join(root, 'changes.patch');
+  const executionState = report.execution?.state ?? null;
+  const runEndedUnfinished = typeof executionState === 'string' && executionState !== 'completed';
+  const outputName = definition.operation === 'edit' ? 'changes.patch' : 'answer.txt';
   let answer;
   let verdict;
-  if (definition.operation === 'edit') {
+  if (runEndedUnfinished && !await exists(path.join(root, outputName))) {
+    verdict = { passed: false, checks: [], not_checked: `the run ended ${executionState} and the export has no ${outputName}` };
+  } else if (definition.operation === 'edit') {
     if (!await exists(patchFile)) fail(`${patchFile} not found; export the run with --include patch.`);
     await verifyAgainstSums(root, 'changes.patch');
     verdict = await checkEdit(definition, patchFile);
@@ -215,9 +220,10 @@ async function record(id, args) {
     task_hash_matched: true,
     passed: verdict.passed,
     checks: verdict.checks,
+    ...(verdict.not_checked === undefined ? {} : { not_checked: verdict.not_checked }),
     ...(answer === undefined ? {} : { answer }),
     stop_reason: report.execution?.stop_reason ?? null,
-    execution_state: report.execution?.state ?? null,
+    execution_state: executionState,
     answer_present: typeof report.answer_present === 'boolean' ? report.answer_present : null,
     duration_seconds: durationSeconds(report.timestamps),
     error: recordedError(report.error),

@@ -362,6 +362,32 @@ describe('quality pack record', () => {
     expect(JSON.stringify(record)).not.toContain('provider text');
   });
 
+  it('records a failed run that has no answer or patch, and still refuses a completed review without its answer', async () => {
+    const root = await scratch();
+    const timedOut = {
+      answer_present: false,
+      execution: { state: 'failed', stop_reason: null },
+      timestamps: { created: '2026-12-02T10:00:00.000Z', finished: '2026-12-02T10:04:00.000Z' },
+      error: { code: 'VSUP_TIMEOUT', message: 'The run exceeded 240 seconds.', retryable: true, details: { reason: 'timeout' } }
+    };
+    for (const id of ['review-total', 'edit-shipping']) {
+      const directory = await exportDirectory(root, id, {}, undefined, timedOut);
+      const record = JSON.parse((await exec(process.execPath, [script, 'record', id, '--export', directory])).stdout) as Record<string, unknown>;
+      expect(record).toMatchObject({
+        task: id, task_hash_matched: true, passed: false, checks: [],
+        not_checked: `the run ended failed and the export has no ${id === 'review-total' ? 'answer.txt' : 'changes.patch'}`,
+        execution_state: 'failed', answer_present: false, duration_seconds: 240,
+        error: { code: 'VSUP_TIMEOUT', reason: 'timeout', error_code: null, retryable: true },
+        usage: { prompt_tokens: 100, completion_tokens: 20, model_calls: 3 },
+        thinking: { requested: 'high', status: 'matched', observed: ['high'] },
+        worker: { backend: 'app-server', version: '3.0.2' }
+      });
+      expect(record).not.toHaveProperty('answer');
+    }
+    const completed = await exportDirectory(await scratch(), 'review-total', {});
+    await expect(exec(process.execPath, [script, 'record', 'review-total', '--export', completed])).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('answer.txt not found') });
+  });
+
   it('refuses an answer that is not the one listed in the bundle sums', async () => {
     const root = await scratch();
     const directory = await exportDirectory(root, 'review-total', { 'answer.txt': `${reviewFindings}\n\n${reviewForm}\n` });
