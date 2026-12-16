@@ -925,7 +925,7 @@ export class RunManager {
       return { field: { status: answer.retryable ? "install_unsettled" : "install_damaged", reason: pinReason, ...files }, ...(answer.retryable ? { waitFor: "install" as const } : {}) };
     }
     if (action === "none") {
-      if (!pinBlocker) this.annotatePreparationBlocker(unprepared, observed.facts, replace, observed.workerVersion);
+      this.annotatePreparationBlocker(unprepared, observed.facts, replace, observed.workerVersion, !blockers.some((blocker) => blocker.code === "VSUP_VIBE_VERSION_UNSUPPORTED"));
       return {};
     }
     const hold: RefreshHold | null = !observed.policy ? "config_unreadable" : observed.policy.buildUnreadable ? "build_unreadable" : refreshHold({ stopping: this.stopping, bootDrift: observed.policy.bootDrift, configPath: this.policy.configPath, busy: this.activeSlots > 0 || this.startPreparations.size > 0 });
@@ -1018,20 +1018,21 @@ export class RunManager {
     };
   }
 
-  private annotatePreparationBlocker(unprepared: SupervisorError | undefined, facts: PreparationFacts | undefined, replace: (target: SupervisorError | undefined, replacement: SupervisorError) => void, workerVersion: string | null): void {
+  private annotatePreparationBlocker(unprepared: SupervisorError | undefined, facts: PreparationFacts | undefined, replace: (target: SupervisorError | undefined, replacement: SupervisorError) => void, workerVersion: string | null, offerPrepareCheck: boolean): void {
     if (!unprepared || !facts) return;
+    const command = offerPrepareCheck ? this.prepareCheckCommand() : {};
     const status = facts.status.status;
     const last = this.lastRefresh?.outcome;
     if (status === "failed" && !facts.interrupted) {
       const failedRefresh = last?.kind === "prepared" && !last.passed ? last : undefined;
       const settingsNote = settingsChangeNote(this.activeBackendKind, failedRefresh?.settings ?? facts.settings_change);
       const report = { ...(failedRefresh ? { report_path: failedRefresh.reportPath, findings: failedRefresh.findings.slice(0, MAX_BLOCKER_FINDINGS) } : {}), ...(settingsNote ? { settings_change: settingsNote } : {}) };
-      replace(unprepared, { ...unprepared, details: { ...unprepared.details, ...report, ...this.prepareCheckCommand() } });
+      replace(unprepared, { ...unprepared, details: { ...unprepared.details, ...report, ...command } });
       return;
     }
     if (status !== "missing" && status !== "stale") return;
     const binaryChanged = agyBinaryChangedWithoutVersion({ backend: this.activeBackendKind, pinReason: null, facts, workerVersion });
-    replace(unprepared, { ...unprepared, details: { ...unprepared.details, ...(binaryChanged ? { worker_change: agyChangeDescription(facts.worker_version, workerVersion) } : {}), ...this.prepareCheckCommand() } });
+    replace(unprepared, { ...unprepared, details: { ...unprepared.details, ...(binaryChanged ? { worker_change: agyChangeDescription(facts.worker_version, workerVersion) } : {}), ...command } });
   }
 
   async status(value: StatusToolInput, wait?: WaitOptions): Promise<Record<string, unknown>> {
