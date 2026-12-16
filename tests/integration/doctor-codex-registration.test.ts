@@ -7,6 +7,7 @@ import { TEST_CONFIG } from '../unit/support/test-config.js';
 import { applyCodexPlan, codexConfigFile, MIN_CODEX_TOOL_TIMEOUT_SECONDS, planCodexConfig } from '../../src/cli/codex.js';
 import { formatDoctorCheck, runDoctor, type DoctorCheck } from '../../src/diagnostics/doctor.js';
 import type { SupervisorBackend } from '../../src/contracts.js';
+import { minimumVibe } from '../unit/support/vibe-versions.js';
 
 const dirs: string[] = [];
 
@@ -24,7 +25,7 @@ async function tempDir(): Promise<string> {
 
 const backend = {
   kind: 'app-server',
-  probe: async () => ({ available: true, backend: 'app-server', executable: '/x/vibe-app-server', version: '3.1.5' })
+  probe: async () => ({ available: true, backend: 'app-server', executable: '/x/vibe-app-server', version: minimumVibe })
 } as unknown as SupervisorBackend;
 
 interface Fixture { home: string; project: string; configPath: string; codexFile: string }

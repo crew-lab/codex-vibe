@@ -6,6 +6,7 @@ import { BUNDLED_SKILL_NAMES, BUNDLED_SKILL_PROVENANCE } from '../../src/backend
 import { ProtocolParseError, parseConfigReadResult, parseHistoryEntry, parseNotification } from '../../src/backends/app-server/protocol.js';
 import { DISABLED_TOOLS, PROFILE_TOOLS, TOOL_PERMISSION, buildSessionConfig, settingEnvironmentName } from '../../src/backends/app-server/session-config.js';
 import { SUPPORTED_VIBE } from '../../src/backends/app-server/supported-vibe.js';
+import { minimumVibe, vibeAbove, vibeBelow } from './support/vibe-versions.js';
 import { PINNED_WIRE, VIBE_WIRE, approvalNames, profileApprovalNames, wireFacts, wireFactsFor } from '../../src/backends/app-server/vibe-wire.js';
 
 const repo = path.resolve(import.meta.dirname, '..', '..');
@@ -37,8 +38,8 @@ describe('the shared wire contract', () => {
   it('uses one protocol contract for stable versions at and above the minimum', () => {
     expect(wireFacts()).toBe(VIBE_WIRE);
     expect(PINNED_WIRE).toBe(VIBE_WIRE);
-    for (const version of ['3.1.6', '3.1.7', '3.2.0', '4.0.0', '100.12.3']) expect(wireFactsFor(version)).toBe(VIBE_WIRE);
-    for (const version of [UNPINNED_VERSION, '3.0.2', '3.1.1', '3.1.4', '3.1.7rc1', 'latest', '3.1.7-rc']) expect(wireFactsFor(version)).toBeUndefined();
+    for (const version of [minimumVibe, vibeAbove(1), vibeAbove(2), '4.0.0', '100.12.3']) expect(wireFactsFor(version)).toBe(VIBE_WIRE);
+    for (const version of [UNPINNED_VERSION, '3.0.2', '3.1.1', vibeBelow(), `${vibeAbove(2)}rc1`, 'latest', `${vibeAbove(2)}-rc`]) expect(wireFactsFor(version)).toBeUndefined();
     expect(() => wireFacts(UNPINNED_VERSION)).toThrow(/stable Vibe/);
   });
 

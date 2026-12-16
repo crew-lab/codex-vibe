@@ -21,6 +21,7 @@ import { RunManager } from '../../src/core/run-manager.js';
 import { workerRules } from '../../src/core/worker-context.js';
 import { exportReport } from '../../src/reporting/export.js';
 import { makeLaunchableFakeVibe } from '../unit/support/launchable-fake-vibe.js';
+import { minimumVibe, vibeAbove } from '../unit/support/vibe-versions.js';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const fixture = path.join(root, 'tests', 'fixtures', 'fake-vibe-app-server.mjs');
@@ -1159,7 +1160,7 @@ describe('app-server backend: probe and runtime check', () => {
     const harness = new Harness('allowed-call');
     const probe = await harness.backend.probe();
 
-    expect(probe).toMatchObject({ available: true, version: '3.1.5' });
+    expect(probe).toMatchObject({ available: true, version: minimumVibe });
     expect(harness.log()).toEqual([]);
 
     const failing = new AppServerBackend(DEFAULT_CONFIG, { executable: '/x/vibe-app-server', preparation: { check: async () => ({ status: "passed" as const, candidate_sha256: null, version: "fixture", reason: "Fake ACP fixture evidence only" }) }, pin: { verify: async () => { throw new PinCheckError('file-mismatch', 'differs'); } } });
@@ -1176,11 +1177,11 @@ describe('app-server backend: probe and runtime check', () => {
       chmodSync(path.join(base, 'vibe'), 0o755);
       chmodSync(path.join(base, 'vibe-app-server'), 0o755);
       const found = await new AppServerBackend({ ...DEFAULT_CONFIG, paths: { vibe: path.join(base, 'vibe') } }).runtimeCheck();
-      expect(found).toMatchObject({ executable_found: true, resolved_executable: path.join(base, 'vibe-app-server'), pinned_version: null, minimum_version: '3.1.5', version_verified: false });
+      expect(found).toMatchObject({ executable_found: true, resolved_executable: path.join(base, 'vibe-app-server'), pinned_version: null, minimum_version: minimumVibe, version_verified: false });
       const manifest = path.join(base, 'pin-manifest.json');
-      writeFileSync(manifest, JSON.stringify({ format: 1, version: '3.1.7', record_sha256: 'a'.repeat(64), files: {} }), { mode: 0o600 });
+      writeFileSync(manifest, JSON.stringify({ format: 1, version: vibeAbove(2), record_sha256: 'a'.repeat(64), files: {} }), { mode: 0o600 });
       const pinned = await new AppServerBackend({ ...DEFAULT_CONFIG, paths: { vibe: path.join(base, 'vibe'), vibePinManifest: manifest } }).runtimeCheck();
-      expect(pinned).toMatchObject({ pinned_version: '3.1.7', minimum_version: '3.1.5' });
+      expect(pinned).toMatchObject({ pinned_version: vibeAbove(2), minimum_version: minimumVibe });
       rmSync(path.join(base, 'vibe-app-server'));
       const missing = await new AppServerBackend({ ...DEFAULT_CONFIG, paths: { vibe: path.join(base, 'vibe') } }).runtimeCheck();
       expect(missing).toMatchObject({ executable_found: false, resolved_executable: null });
@@ -1764,7 +1765,7 @@ describe('app-server backend: per-workspace exclusions', () => {
 });
 
 describe('app-server backend: pin identity and approval ledger', () => {
-  const identity: PinIdentity = { vibeVersion: '3.1.5', manifestSha256: 'a1'.repeat(32), recordSha256: 'b2'.repeat(32) };
+  const identity: PinIdentity = { vibeVersion: minimumVibe, manifestSha256: 'a1'.repeat(32), recordSha256: 'b2'.repeat(32) };
 
   it('reports the verified pin identity in the first running update only', async () => {
     const harness = new Harness('allowed-call', { options: { pin: { verify: async () => ({ ...identity }) } } });
@@ -1775,7 +1776,7 @@ describe('app-server backend: pin identity and approval ledger', () => {
     expect(terminal.state).toBe('completed');
   });
 
-  it.each(['3.1.6', '3.1.7', '3.10.0', '4.0.0'])('runs compatible %s using its actual identity and current edit wire name', async (version) => {
+  it.each([vibeAbove(1), vibeAbove(2), '3.10.0', '4.0.0'])('runs compatible %s using its actual identity and current edit wire name', async (version) => {
     const harness = new Harness({
       name: 'compatible-installed-version', serverVersion: version, harnessSelectionSource: null,
       steps: [
@@ -1793,7 +1794,7 @@ describe('app-server backend: pin identity and approval ledger', () => {
   });
 
   it('rejects startup identity drift even when both versions exceed the minimum', async () => {
-    const harness = new Harness({ name: 'version-drift', serverVersion: '3.1.7', steps: [] }, { options: { pin: { verify: async () => ({ ...identity, vibeVersion: '3.1.6' }) } } });
+    const harness = new Harness({ name: 'version-drift', serverVersion: vibeAbove(2), steps: [] }, { options: { pin: { verify: async () => ({ ...identity, vibeVersion: vibeAbove(1) }) } } });
     expect(await rejection(harness.start())).toMatchObject({ code: 'VSUP_VIBE_VERSION_UNSUPPORTED' });
     expect(harness.frames('turn/start')).toHaveLength(0);
     harness.expectCleanedUp();

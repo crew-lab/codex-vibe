@@ -15,7 +15,7 @@ const MAX_SCENARIO_BYTES = 1024 * 1024;
 const MAX_PENDING_SERVER_REQUESTS = 64;
 const MAX_DELAY_MS = 10000;
 const CLOCK_BASE_MS = 1760400000000;
-const DEFAULT_SERVER_VERSION = '3.1.5';
+const DEFAULT_SERVER_VERSION = '3.2.4';
 const FUTURE_FIELD = 'futureField';
 const STORE_PREFIX = 'vibe-session-logging-disabled-';
 

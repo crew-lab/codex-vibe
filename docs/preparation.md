@@ -1,6 +1,6 @@
 # Current Vibe qualification
 
-The current implementation admits stable Vibe versions at or above 3.1.5 and exposes five one-shot MCP tools. Version eligibility is not target qualification: each actual installed version and manifest must pass the version-matched candidate preparation checks. Each start requires a locally registered, single-use dispatch authorization and attempt. See [ADR 0010](adr/0010-dispatch-attempt-authorization.md). Continuation is deferred. The previous six-tool archive and its evidence remain historical; they do not qualify this changed source. Existing hosted evidence remains limited to the exact archive and Vibe installation it records.
+The current implementation admits stable Vibe versions at or above 3.2.4 and exposes five one-shot MCP tools. Version eligibility is not target qualification: each actual installed version and manifest must pass the version-matched candidate preparation checks. Each start requires a locally registered, single-use dispatch authorization and attempt. See [ADR 0010](adr/0010-dispatch-attempt-authorization.md). Continuation is deferred. The previous six-tool archive and its evidence remain historical; they do not qualify this changed source. Existing hosted evidence remains limited to the exact archive and Vibe installation it records.
 
 Grant registration is administrative and starts no worker. It may run while a server owns its session directory. A preparation PASS is still required for ordinary inference; it does not authorize a task or prove hosted acceptance.
 

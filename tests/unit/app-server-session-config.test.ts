@@ -195,7 +195,6 @@ describe('child process environment additions', () => {
       VIBE_ENABLE_TELEMETRY: 'false',
       VIBE_ENABLE_OTEL: 'false',
       VIBE_ENABLE_UPDATE_CHECKS: 'false',
-      VIBE_ENABLE_AUTO_UPDATE: 'false',
       VIBE_ENABLE_PR_MONITORING: 'false',
       VIBE_INCLUDE_COMMIT_SIGNATURE: 'false',
       VIBE_INCLUDE_PROJECT_CONTEXT: 'false',

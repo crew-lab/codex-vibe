@@ -72,7 +72,6 @@ export const VIBE_WIRE: VibeWireFacts = {
     { key: 'enable_telemetry', value: false },
     { key: 'enable_otel', value: false },
     { key: 'enable_update_checks', value: false },
-    { key: 'enable_auto_update', value: false },
     { key: 'enable_pr_monitoring', value: false },
     { key: 'include_commit_signature', value: false },
     { key: 'include_project_context', value: false },

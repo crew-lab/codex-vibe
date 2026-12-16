@@ -5,6 +5,7 @@ import path from 'node:path';
 import { parse } from 'smol-toml';
 import { runCli } from '../../src/cli.js';
 import { runSetup } from '../../src/cli/setup.js';
+import { minimumVibe } from './support/vibe-versions.js';
 
 const dirs: string[] = [];
 const output: string[] = [];
@@ -36,7 +37,7 @@ async function sandbox(options: { withVibe?: boolean } = {}): Promise<Sandbox> {
   const data = path.join(root, 'data'); const home = path.join(root, 'home'); const bin = path.join(root, 'bin'); const workspace = path.join(root, 'work');
   await Promise.all([mkdir(home), mkdir(bin), mkdir(workspace)]);
   if (options.withVibe !== false) {
-    await writeFile(path.join(bin, 'vibe'), '#!/usr/bin/env python3\nprint("vibe 3.1.5")\n');
+    await writeFile(path.join(bin, 'vibe'), `#!/usr/bin/env python3\nprint("vibe ${minimumVibe}")\n`);
     await chmod(path.join(bin, 'vibe'), 0o755);
   }
   vi.stubEnv('VIBE_SUPERVISOR_HOME', data); vi.stubEnv('HOME', home);

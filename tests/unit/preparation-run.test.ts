@@ -11,6 +11,9 @@ import { DEFAULT_CONFIG } from '../../src/config/defaults.js';
 import { candidateIdentity, packageRoot, preparationIdentity, readPreparationFacts, receiptPath } from '../../src/preparation/evidence.js';
 import { acquirePreparationLock } from '../../src/preparation/lock.js';
 import { runPreparation } from '../../src/preparation/run.js';
+import { minimumVibe, vibeAbove } from './support/vibe-versions.js';
+
+const nextVibe = vibeAbove(1);
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -147,8 +150,8 @@ await import(${JSON.stringify(realScript)});
     if (!dist) throw new Error('VIBE_SUPERVISOR_TEST_DIST is not set by the global setup');
     const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'preparation-fake-')); roots.push(root);
     const issue = { file: 'agents/vsup-review.toml', message: `Setting goal_mode is not allowed in an agent file and was ignored. ${'It explains more here. '.repeat(10)}` };
-    const older = await makeLaunchableFakeVibe(path.join(root, 'vibe-3.1.5'), { version: '3.1.5', scenario: { name: 'before', serverVersion: '3.1.5' } });
-    const newer = await makeLaunchableFakeVibe(path.join(root, 'vibe-3.1.6'), { version: '3.1.6', scenario: { name: 'after', serverVersion: '3.1.6', runtime: { issues: [issue] }, effectiveConfig: { goal_mode: true }, omit: { 'config/effective/read': ['config.enable_pr_monitoring'] } } });
+    const older = await makeLaunchableFakeVibe(path.join(root, `vibe-${minimumVibe}`), { version: minimumVibe, scenario: { name: 'before', serverVersion: minimumVibe } });
+    const newer = await makeLaunchableFakeVibe(path.join(root, `vibe-${nextVibe}`), { version: nextVibe, scenario: { name: 'after', serverVersion: nextVibe, runtime: { issues: [issue] }, effectiveConfig: { goal_mode: true }, omit: { 'config/effective/read': ['config.enable_pr_monitoring'] } } });
     const state = path.join(root, 'state'); await mkdir(state, { mode: 0o700 });
     const manifest = path.join(state, 'vibe-pin-manifest.json');
     const configPath = path.join(state, 'config.toml');
@@ -163,7 +166,7 @@ await import(${JSON.stringify(realScript)});
     const first = await runPreparation({ config: await use(older), configPath, dataDir: state, stderr: 'ignore', conformanceScript: script, origin: 'automatic' });
     expect(first).not.toHaveProperty('settings_change');
     const newerConfig = await use(newer);
-    const second = await runPreparation({ config: newerConfig, configPath, dataDir: state, stderr: 'ignore', conformanceScript: script, origin: 'automatic', previousWorkerVersion: '3.1.5' });
+    const second = await runPreparation({ config: newerConfig, configPath, dataDir: state, stderr: 'ignore', conformanceScript: script, origin: 'automatic', previousWorkerVersion: minimumVibe });
 
     expect(second.status).toBe('failed');
     expect(second.settings_change).toEqual({ added: { names: ['goal_mode'], total: 1 }, removed: { names: ['enable_pr_monitoring'], total: 1 } });

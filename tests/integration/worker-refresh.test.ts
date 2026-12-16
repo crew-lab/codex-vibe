@@ -19,6 +19,11 @@ import { generatePinManifest, parsePinManifest } from '../../src/backends/app-se
 import { preparationComponents, preparationIdentity, readPreparationFacts, receiptPath } from '../../src/preparation/evidence.js';
 import { runPreparation, type RunPreparationInput } from '../../src/preparation/run.js';
 import { makeLaunchableFakeVibe, type LaunchableFakeVibe } from '../unit/support/launchable-fake-vibe.js';
+import { minimumVibe, vibeAbove } from '../unit/support/vibe-versions.js';
+
+const nextVibe = vibeAbove(1);
+const laterVibe = vibeAbove(2);
+const literally = (version: string): string => version.replaceAll('.', '\\.');
 
 const exec = promisify(execFile);
 const SECRET = ['worker', 'refresh', 'credential', 'abcdefghijklmnop'].join('-');
@@ -153,24 +158,24 @@ async function rejection(promise: Promise<unknown>): Promise<{ code?: string; re
 }
 
 const codes = (report: Readiness): string[] => report.blockers.map((blocker) => blocker.code);
-const WARNING = 'Vibe 3.1.5 -> 3.1.6 was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version.';
+const WARNING = `Vibe ${minimumVibe} -> ${nextVibe} was refreshed automatically; no-inference preparation passed; hosted quality has not been re-run on this version.`;
 
 describe('Vibe worker refresh at readiness', () => {
   it('re-pins and re-prepares after an update, then starts and warns about the refresh', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager();
-    expect(await readiness(manager, box.workspace)).toMatchObject({ eligible: true, worker: { backend: 'app-server', version: '3.1.5', model: 'zai-glm-5-3-flash-vibe-free' } });
-    await box.swap('3.1.6');
+    expect(await readiness(manager, box.workspace)).toMatchObject({ eligible: true, worker: { backend: 'app-server', version: minimumVibe, model: 'zai-glm-5-3-flash-vibe-free' } });
+    await box.swap(nextVibe);
     const first = await readiness(manager, box.workspace);
     expect(first.eligible).toBe(false);
     expect(codes(first)).toEqual(['VSUP_PREPARING']);
     expect(first.blockers[0]).toMatchObject({ retryable: true, details: { backend: 'app-server', stage: expect.stringMatching(/^(pinning|preparing)$/), retry_after_seconds: expect.any(Number) } });
     const ready = await readiness(manager, box.workspace, 60);
-    expect(ready).toMatchObject({ eligible: true, blockers: [], worker: { backend: 'app-server', version: '3.1.6', refreshed: { from: '3.1.5', at: expect.any(String) } }, warnings: [WARNING] });
-    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.6');
+    expect(ready).toMatchObject({ eligible: true, blockers: [], worker: { backend: 'app-server', version: nextVibe, refreshed: { from: minimumVibe, at: expect.any(String) } }, warnings: [WARNING] });
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe(nextVibe);
     const history = await readdir(path.join(box.state, PIN_HISTORY_DIRECTORY));
-    expect(history).toEqual([expect.stringMatching(/^vibe-pin-manifest-3\.1\.5-\d{8}T\d{6}Z\.json$/)]);
-    expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'passed' }, origin: 'automatic', previous_worker_version: '3.1.5' });
+    expect(history).toEqual([expect.stringMatching(new RegExp(`^vibe-pin-manifest-${literally(minimumVibe)}-\\d{8}T\\d{6}Z\\.json$`))]);
+    expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'passed' }, origin: 'automatic', previous_worker_version: minimumVibe });
     expect(box.calls).toHaveLength(1);
     const started = await (await grant(manager, box.workspace))();
     expect(started.error, JSON.stringify(started)).toBeUndefined();
@@ -180,13 +185,13 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('names the Vibe settings a new version adds, in readiness and in the run, and again after a restart', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5', initialScript: 'keyed' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe, initialScript: 'keyed' });
     const manager = box.manager({ script: 'keyed' });
     await box.effectiveKeys([...BASE_KEYS, 'goal_mode', 'auto_compact_threshold']);
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const named = `${WARNING} New Vibe settings the supervisor neither sets nor checks, so their defaults apply: auto_compact_threshold, goal_mode.`;
     const ready = await readiness(manager, box.workspace, 60);
-    expect(ready).toMatchObject({ eligible: true, worker: { version: '3.1.6', refreshed: { from: '3.1.5', settings: { added: { names: ['auto_compact_threshold', 'goal_mode'], total: 2 } } } }, warnings: [named] });
+    expect(ready).toMatchObject({ eligible: true, worker: { version: nextVibe, refreshed: { from: minimumVibe, settings: { added: { names: ['auto_compact_threshold', 'goal_mode'], total: 2 } } } }, warnings: [named] });
     expect(ready.worker.refreshed?.settings).not.toHaveProperty('removed');
     const started = await (await grant(manager, box.workspace))();
     expect((started.result as { warnings: string[] }).warnings).toContain(named);
@@ -195,13 +200,13 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('names the bundled skills this build has not seen in the refresh warning, and again after a restart', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5', initialScript: 'keyed' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe, initialScript: 'keyed' });
     const manager = box.manager({ script: 'keyed' });
     await box.newSkills(['vibe:release-notes', 'vibe:changelog']);
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const named = `${WARNING} Bundled Vibe skills new to this supervisor build, accepted by their built-in origin: vibe:changelog, vibe:release-notes.`;
     const ready = await readiness(manager, box.workspace, 60);
-    expect(ready).toMatchObject({ eligible: true, worker: { version: '3.1.6', refreshed: { from: '3.1.5' } }, warnings: [named] });
+    expect(ready).toMatchObject({ eligible: true, worker: { version: nextVibe, refreshed: { from: minimumVibe } }, warnings: [named] });
     expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ new_bundled_skills: { names: ['vibe:changelog', 'vibe:release-notes'], total: 2 } });
     const started = await (await grant(manager, box.workspace))();
     expect((started.result as { warnings: string[] }).warnings).toContain(named);
@@ -210,10 +215,10 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('names the settings a new version added and removed when its preparation fails, and again after a restart', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5', initialScript: 'keyed' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe, initialScript: 'keyed' });
     const manager = box.manager({ script: 'keyedFailing' });
     await box.effectiveKeys([...BASE_KEYS.filter((key) => key !== 'enable_telemetry'), 'enable_metrics']);
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const note = 'Vibe settings new in this version: enable_metrics. Vibe settings no longer present: enable_telemetry.';
     const failed = await readiness(manager, box.workspace, 60);
     expect(failed.eligible).toBe(false);
@@ -227,19 +232,19 @@ describe('Vibe worker refresh at readiness', () => {
 
   it('says nothing about settings when the keys are the same or there is no earlier report to compare with', async () => {
     for (const initialScript of ['keyed', 'passing'] as const) {
-      const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5', initialScript });
+      const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe, initialScript });
       const manager = box.manager({ script: 'keyed' });
-      await box.swap('3.1.6');
+      await box.swap(nextVibe);
       const ready = await readiness(manager, box.workspace, 60);
-      expect(ready, initialScript).toMatchObject({ eligible: true, worker: { refreshed: { from: '3.1.5' } }, warnings: [WARNING] });
+      expect(ready, initialScript).toMatchObject({ eligible: true, worker: { refreshed: { from: minimumVibe } }, warnings: [WARNING] });
       expect(ready.worker.refreshed, initialScript).not.toHaveProperty('settings');
     }
   }, 60_000);
 
   it('still compares with the report before an interrupted refresh', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5', initialScript: 'keyed' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe, initialScript: 'keyed' });
     const first = box.manager({ script: 'hanging' });
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     expect(codes(await readiness(first, box.workspace))).toEqual(['VSUP_PREPARING']);
     await vi.waitFor(async () => expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ interrupted: true }), { timeout: 10_000 });
     await first.shutdown();
@@ -249,31 +254,31 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('refreshes a downgrade that stays at or above the minimum', async () => {
-    const box = await vibeBox({ versions: ['3.1.6', '3.1.7'], initial: '3.1.7', minimum: '3.1.6' });
+    const box = await vibeBox({ versions: [nextVibe, laterVibe], initial: laterVibe, minimum: nextVibe });
     const manager = box.manager();
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const ready = await readiness(manager, box.workspace, 60);
-    expect(ready).toMatchObject({ eligible: true, worker: { version: '3.1.6', refreshed: { from: '3.1.7' } } });
-    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.6');
+    expect(ready).toMatchObject({ eligible: true, worker: { version: nextVibe, refreshed: { from: laterVibe } } });
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe(nextVibe);
   }, 60_000);
 
   it('refuses a version below the minimum without refreshing', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.7'], initial: '3.1.7', minimum: '3.1.6' });
+    const box = await vibeBox({ versions: [minimumVibe, laterVibe], initial: laterVibe, minimum: nextVibe });
     const manager = box.manager();
-    await box.swap('3.1.5');
+    await box.swap(minimumVibe);
     const report = await readiness(manager, box.workspace, 5);
     expect(report.eligible).toBe(false);
     expect(report.blockers).toContainEqual(expect.objectContaining({ code: 'VSUP_VIBE_VERSION_UNSUPPORTED', details: expect.objectContaining({ reason: 'version-mismatch' }) }));
     expect(codes(report)).not.toContain('VSUP_PREPARING');
     expect(box.calls).toHaveLength(0);
-    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.7');
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe(laterVibe);
   }, 60_000);
 
   it('never re-pins a changed file under the same version, and the start refuses without spending its grant', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     const manager = box.manager();
     const start = await grant(manager, box.workspace);
-    await writeFile(path.join(box.environments['3.1.5']!.directory, 'tools', 'mistral-vibe', 'lib', 'python3.12', 'site-packages', 'vibe', '__init__.py'), '__version__ = "changed"\n');
+    await writeFile(path.join(box.environments[minimumVibe]!.directory, 'tools', 'mistral-vibe', 'lib', 'python3.12', 'site-packages', 'vibe', '__init__.py'), '__version__ = "changed"\n');
     const report = await readiness(manager, box.workspace, 5);
     expect(codes(report)).not.toContain('VSUP_PREPARING');
     const refused = await rejection(start());
@@ -283,14 +288,14 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('reports an install still changing as retryable, writes nothing, and refreshes once the files settle', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager();
-    const changed = path.join(box.environments['3.1.6']!.directory, 'tools', 'mistral-vibe', 'lib', 'python3.12', 'site-packages', 'vibe', '__init__.py');
+    const changed = path.join(box.environments[nextVibe]!.directory, 'tools', 'mistral-vibe', 'lib', 'python3.12', 'site-packages', 'vibe', '__init__.py');
     const original = await readFile(changed);
     await writeFile(changed, '__version__ = "half-written"\n');
     const manifestBefore = await readFile(box.manifest);
     const receiptBefore = await readFile(receiptPath(box.config, box.state));
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const unsettled = await readiness(manager, box.workspace, 30);
     expect(codes(unsettled)).toEqual(['VSUP_PREPARING']);
     expect(unsettled.blockers[0]).toMatchObject({ retryable: true, details: { stage: 'install_unsettled', reason: 'record-hash-mismatch', mismatched: { paths: ['vibe/__init__.py'], total: 1 } } });
@@ -300,13 +305,13 @@ describe('Vibe worker refresh at readiness', () => {
     await expect(readdir(path.join(box.state, PIN_HISTORY_DIRECTORY))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(box.calls).toHaveLength(0);
     await writeFile(changed, original);
-    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { refreshed: { from: '3.1.5' } } });
+    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { refreshed: { from: minimumVibe } } });
   }, 60_000);
 
   it('keeps a failed preparation as a blocker with its report and does not retry it', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager({ script: 'failing' });
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const failed = await readiness(manager, box.workspace, 60);
     expect(failed.eligible).toBe(false);
     expect(codes(failed)).toEqual(['VSUP_INVALID_STATE']);
@@ -320,24 +325,24 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('leaves an interrupted refresh for the next server, which retries it and passes', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const first = box.manager({ script: 'hanging' });
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     expect(codes(await readiness(first, box.workspace))).toEqual(['VSUP_PREPARING']);
     await vi.waitFor(async () => expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ interrupted: true }), { timeout: 10_000 });
     await first.shutdown();
-    expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'failed' }, interrupted: true, origin: 'automatic', previous_worker_version: '3.1.5' });
+    expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'failed' }, interrupted: true, origin: 'automatic', previous_worker_version: minimumVibe });
     const second = box.manager();
-    expect(await readiness(second, box.workspace, 60)).toMatchObject({ eligible: true, worker: { refreshed: { from: '3.1.5' } } });
-    expect(box.calls.map((call) => call.previousWorkerVersion)).toEqual(['3.1.5', '3.1.5']);
+    expect(await readiness(second, box.workspace, 60)).toMatchObject({ eligible: true, worker: { refreshed: { from: minimumVibe } } });
+    expect(box.calls.map((call) => call.previousWorkerVersion)).toEqual([minimumVibe, minimumVibe]);
   }, 60_000);
 
   it('lets one of two servers sharing the records refresh while the other reports the lock', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const hold = gate();
     const owner = box.manager({ hold });
     const other = box.manager();
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     expect(codes(await readiness(owner, box.workspace))).toEqual(['VSUP_PREPARING']);
     await vi.waitFor(() => expect(box.calls).toHaveLength(1), { timeout: 10_000 });
     const locked = await readiness(other, box.workspace);
@@ -350,11 +355,11 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('says the configuration could not be reread instead of blaming boot drift', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager();
     await manager.initialize();
     await writeFile(box.configPath, 'not toml [', { mode: 0o600 });
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const report = await readiness(manager, box.workspace, 5);
     expect(codes(report)).toContain('VSUP_CONFIG_INVALID');
     expect(report.worker_refresh).toMatchObject({ status: 'held', reason: 'config_unreadable' });
@@ -362,11 +367,11 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('does not refresh while a restart is required', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager();
     await manager.initialize();
     await box.writeConfig('[limits]\nmax_turns_review = 7\n');
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const report = await readiness(manager, box.workspace, 5);
     expect(codes(report)).toContain('VSUP_RESTART_REQUIRED');
     expect(codes(report)).not.toContain('VSUP_PREPARING');
@@ -375,12 +380,12 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('waits for an active run, and a start during the refresh is refused without spending its grant', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const hold = gate();
     const manager = box.manager({ hold });
-    await writeFile(path.join(box.environments['3.1.5']!.directory, 'scenario.json'), JSON.stringify(scenario('3.1.5', [{ op: 'hold' }])));
+    await writeFile(path.join(box.environments[minimumVibe]!.directory, 'scenario.json'), JSON.stringify(scenario(minimumVibe, [{ op: 'hold' }])));
     const running = await (await grant(manager, box.workspace, 0))();
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const busy = await readiness(manager, box.workspace);
     expect(codes(busy)).toContain('VSUP_LIMIT_EXCEEDED');
     expect(codes(busy)).not.toContain('VSUP_PREPARING');
@@ -400,23 +405,23 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('tells a start refused for a stale pin that a readiness check refreshes it', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager();
     const start = await grant(manager, box.workspace);
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const refused = await rejection(start());
     expect(refused).toMatchObject({ code: 'VSUP_VIBE_VERSION_UNSUPPORTED', details: { reason: 'manifest-version-mismatch', attempt_consumed: false, worker_refresh: expect.stringMatching(/readiness/) } });
     expect(box.calls).toHaveLength(0);
   }, 60_000);
 
   it('remembers a refused re-pin against the install for a minute, then heals without a restart', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     let clock = Date.now();
     const manager = box.manager({ now: () => clock });
-    const extra = path.join(box.sitePackages('3.1.6'), 'vibe', 'planted.py');
+    const extra = path.join(box.sitePackages(nextVibe), 'vibe', 'planted.py');
     await writeFile(extra, 'print("unlisted")\n');
     const manifestBefore = await readFile(box.manifest);
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const refused = await readiness(manager, box.workspace, 30);
     expect(codes(refused)).toEqual(['VSUP_VIBE_VERSION_UNSUPPORTED']);
     expect(refused.blockers[0]).toMatchObject({ retryable: false, details: { reason: 'file-extra', rechecked_when: expect.stringMatching(/60 seconds.*no restart/) } });
@@ -430,17 +435,17 @@ describe('Vibe worker refresh at readiness', () => {
     expect(codes(await readiness(manager, box.workspace, 30))).toEqual(['VSUP_VIBE_VERSION_UNSUPPORTED']);
     expect(box.pins.count).toBe(1);
     clock += 61_000;
-    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { refreshed: { from: '3.1.5' } } });
+    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { refreshed: { from: minimumVibe } } });
     expect(box.pins.count).toBe(2);
   }, 60_000);
 
   it('treats a RECORD not yet written during the re-pin as an install still changing', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager();
-    const record = path.join(box.environments['3.1.6']!.directory, 'tools', 'mistral-vibe', 'lib', 'python3.12', 'site-packages', 'mistral_vibe-3.1.6.dist-info', 'RECORD');
+    const record = path.join(box.environments[nextVibe]!.directory, 'tools', 'mistral-vibe', 'lib', 'python3.12', 'site-packages', `mistral_vibe-${nextVibe}.dist-info`, 'RECORD');
     const saved = await readFile(record);
     await rm(record);
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const unsettled = await readiness(manager, box.workspace, 30);
     expect(codes(unsettled)).toEqual(['VSUP_PREPARING']);
     expect(unsettled.blockers[0]).toMatchObject({ retryable: true, details: { stage: 'install_unsettled', reason: 'record-unreadable' } });
@@ -451,12 +456,12 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('refuses a RECORD row without a hash and names the row', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager();
-    const record = path.join(box.sitePackages('3.1.6'), 'mistral_vibe-3.1.6.dist-info', 'RECORD');
+    const record = path.join(box.sitePackages(nextVibe), `mistral_vibe-${nextVibe}.dist-info`, 'RECORD');
     await writeFile(record, (await readFile(record, 'utf8')).split('\n').map((line) => line.startsWith('_native.so,') ? '_native.so,,' : line).join('\n'));
     const manifestBefore = await readFile(box.manifest);
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const refused = await readiness(manager, box.workspace, 30);
     expect(codes(refused)).toEqual(['VSUP_VIBE_VERSION_UNSUPPORTED']);
     expect(refused.blockers[0]).toMatchObject({ retryable: false, details: { reason: 'record-unhashed', unhashed: { paths: ['_native.so'], total: 1 } } });
@@ -467,9 +472,9 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('reports a missing dist-info at readiness as an install still changing and writes nothing', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager();
-    const distInfo = path.join(box.sitePackages('3.1.5'), 'mistral_vibe-3.1.5.dist-info');
+    const distInfo = path.join(box.sitePackages(minimumVibe), `mistral_vibe-${minimumVibe}.dist-info`);
     const aside = path.join(box.root, 'dist-info-aside');
     const manifestBefore = await readFile(box.manifest);
     const start = await grant(manager, box.workspace);
@@ -488,15 +493,15 @@ describe('Vibe worker refresh at readiness', () => {
     expect(await readFile(box.manifest)).toEqual(manifestBefore);
     await rename(distInfo, aside);
     expect(codes(await readiness(manager, box.workspace))).toEqual(['VSUP_PREPARING']);
-    await box.swap('3.1.6');
-    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { version: '3.1.6', refreshed: { from: '3.1.5' } } });
+    await box.swap(nextVibe);
+    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { version: nextVibe, refreshed: { from: minimumVibe } } });
     expect(box.pins.count).toBe(1);
   }, 60_000);
 
   it('waits through a dist-info that reappears at the same version without re-pinning', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     const manager = box.manager();
-    const distInfo = path.join(box.sitePackages('3.1.5'), 'mistral_vibe-3.1.5.dist-info');
+    const distInfo = path.join(box.sitePackages(minimumVibe), `mistral_vibe-${minimumVibe}.dist-info`);
     const aside = path.join(box.root, 'dist-info-aside');
     await rename(distInfo, aside);
     setTimeout(() => { void rename(aside, distInfo); }, 300);
@@ -506,17 +511,17 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('re-pins but leaves the preparation to the owner when the receipt is not one a refresh may renew', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const file = receiptPath(box.config, box.state);
     const { components: _dropped, ...rest } = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
     await atomicWriteJson(file, rest);
     const manager = box.manager();
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const report = await readiness(manager, box.workspace, 30);
     expect(codes(report)).toEqual(['VSUP_INVALID_STATE']);
     expect(String(report.blockers[0]!.details?.prepare_check).endsWith(` prepare check --config ${box.configPath}`)).toBe(true);
     expect(String(report.blockers[0]!.details?.prepare_check)).not.toMatch(/--kit|</);
-    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.6');
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe(nextVibe);
     expect(box.calls).toHaveLength(0);
   }, 60_000);
 
@@ -526,52 +531,52 @@ describe('Vibe worker refresh at readiness', () => {
       ['missing receipt', () => null]
     ];
     for (const [label, change] of cases) {
-      const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+      const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
       const file = receiptPath(box.config, box.state);
       const changed = change(JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>);
       if (changed) await atomicWriteJson(file, changed); else await rm(file);
       const manager = box.manager();
-      await box.swap('3.1.6');
+      await box.swap(nextVibe);
       expect(await readiness(manager, box.workspace, 60), label).toMatchObject({ eligible: true, blockers: [] });
-      expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version, label).toBe('3.1.6');
+      expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version, label).toBe(nextVibe);
       expect(box.calls, label).toHaveLength(1);
     }
   }, 120_000);
 
   it('re-prepares after a version bump that follows a finished failure', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const file = receiptPath(box.config, box.state);
     await atomicWriteJson(file, { ...(JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>), result: 'failed' });
     const manager = box.manager();
     expect(codes(await readiness(manager, box.workspace))).toEqual(['VSUP_INVALID_STATE']);
-    await box.swap('3.1.6');
-    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { refreshed: { from: '3.1.5' } } });
+    await box.swap(nextVibe);
+    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { refreshed: { from: minimumVibe } } });
     expect(box.calls).toHaveLength(1);
   }, 60_000);
 
   it('still records the previous version after a refresh stopped between the re-pin and the receipt', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const first = box.manager({ hold: gate() });
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     expect(codes(await readiness(first, box.workspace))).toEqual(['VSUP_PREPARING']);
     await vi.waitFor(() => expect(box.calls).toHaveLength(1), { timeout: 10_000 });
     await first.shutdown();
-    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.6');
-    expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'stale' }, changed: ['pin'], worker_version: '3.1.5' });
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe(nextVibe);
+    expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'stale' }, changed: ['pin'], worker_version: minimumVibe });
     const second = box.manager();
     const ready = await readiness(second, box.workspace, 60);
-    expect(ready).toMatchObject({ eligible: true, worker: { refreshed: { from: '3.1.5' } }, warnings: [WARNING] });
-    expect(box.calls.map((call) => call.previousWorkerVersion)).toEqual(['3.1.5', '3.1.5']);
+    expect(ready).toMatchObject({ eligible: true, worker: { refreshed: { from: minimumVibe } }, warnings: [WARNING] });
+    expect(box.calls.map((call) => call.previousWorkerVersion)).toEqual([minimumVibe, minimumVibe]);
   }, 60_000);
 
   it('reports an install that stays inconsistent for two minutes as damaged, and recovers once it is fixed', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     let clock = Date.now();
     const manager = box.manager({ now: () => clock });
-    const changed = path.join(box.sitePackages('3.1.6'), 'vibe', '__init__.py');
+    const changed = path.join(box.sitePackages(nextVibe), 'vibe', '__init__.py');
     const original = await readFile(changed);
     await writeFile(changed, '__version__ = "damaged"\n');
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const unsettled = await readiness(manager, box.workspace, 30);
     expect(unsettled.blockers[0]).toMatchObject({ code: 'VSUP_PREPARING', details: { stage: 'install_unsettled', reason: 'record-hash-mismatch' } });
     expect(box.pins.count).toBe(1);
@@ -593,11 +598,11 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('keeps answering damaged across polls while the install stays the same, re-checking it at most once a minute', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     let clock = Date.now();
     const manager = box.manager({ now: () => clock });
-    await writeFile(path.join(box.sitePackages('3.1.6'), 'vibe', '__init__.py'), '__version__ = "damaged"\n');
-    await box.swap('3.1.6');
+    await writeFile(path.join(box.sitePackages(nextVibe), 'vibe', '__init__.py'), '__version__ = "damaged"\n');
+    await box.swap(nextVibe);
     const answers: string[] = [];
     for (let poll = 0; poll < 9; poll += 1) {
       const report = await readiness(manager, box.workspace, poll % 2 === 0 ? 30 : 0);
@@ -612,10 +617,10 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('starts the clock again for an unsettled state not seen for over two minutes', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     let clock = Date.now();
     const manager = box.manager({ now: () => clock });
-    const distInfo = path.join(box.sitePackages('3.1.5'), 'mistral_vibe-3.1.5.dist-info');
+    const distInfo = path.join(box.sitePackages(minimumVibe), `mistral_vibe-${minimumVibe}.dist-info`);
     const aside = path.join(box.root, 'aside');
     await rename(distInfo, aside);
     expect((await readiness(manager, box.workspace)).blockers[0]).toMatchObject({ code: 'VSUP_PREPARING', details: { stage: 'install_unsettled' } });
@@ -626,10 +631,10 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('reports a dist-info missing for two minutes as damaged', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     let clock = Date.now();
     const manager = box.manager({ now: () => clock });
-    await rename(path.join(box.sitePackages('3.1.5'), 'mistral_vibe-3.1.5.dist-info'), path.join(box.root, 'aside'));
+    await rename(path.join(box.sitePackages(minimumVibe), `mistral_vibe-${minimumVibe}.dist-info`), path.join(box.root, 'aside'));
     expect((await readiness(manager, box.workspace)).blockers[0]).toMatchObject({ code: 'VSUP_PREPARING', details: { stage: 'install_unsettled' } });
     clock += 61_000;
     expect((await readiness(manager, box.workspace)).blockers[0]).toMatchObject({ code: 'VSUP_PREPARING' });
@@ -639,7 +644,7 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('prepares a missing receipt by itself, then a start works', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     await rm(receiptPath(box.config, box.state));
     const manager = box.manager();
     const first = await readiness(manager, box.workspace);
@@ -654,7 +659,7 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('prepares a receipt from another supervisor build by itself, then a start works', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     const file = receiptPath(box.config, box.state);
     const receipt = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
     await atomicWriteJson(file, { ...receipt, identity: '0'.repeat(64), components: { ...(receipt.components as Record<string, unknown>), candidate: '0'.repeat(64) } });
@@ -669,7 +674,7 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('pins and prepares a fresh install with no manifest and no receipt, refusing a start meanwhile without spending its grant', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     await rm(box.manifest);
     await rm(receiptPath(box.config, box.state));
     const hold = gate();
@@ -688,7 +693,7 @@ describe('Vibe worker refresh at readiness', () => {
     const ready = await readiness(manager, box.workspace, 60);
     expect(ready).toMatchObject({ eligible: true, blockers: [] });
     expect(ready).not.toHaveProperty('warnings');
-    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.5');
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe(minimumVibe);
     await expect(readdir(path.join(box.state, PIN_HISTORY_DIRECTORY))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readPreparationFacts(box.config, box.state)).toMatchObject({ status: { status: 'passed' }, origin: 'automatic', kit: 'packaged' });
     expect(box.pins.count).toBe(1);
@@ -699,8 +704,8 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('never pins a missing manifest over a file that differs from its RECORD row under the same version', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
-    await writeFile(path.join(box.sitePackages('3.1.5'), 'vibe', '__init__.py'), '__version__ = "changed"\n');
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
+    await writeFile(path.join(box.sitePackages(minimumVibe), 'vibe', '__init__.py'), '__version__ = "changed"\n');
     await rm(box.manifest);
     await rm(receiptPath(box.config, box.state));
     const report = await readiness(box.manager(), box.workspace, 5);
@@ -712,7 +717,7 @@ describe('Vibe worker refresh at readiness', () => {
 
   it('stops for the owner when the manifest is gone but an earlier pin record remains', async () => {
     for (const record of ['receipt', 'pin history'] as const) {
-      const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+      const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
       await rm(box.manifest);
       if (record === 'pin history') { await rm(receiptPath(box.config, box.state)); await mkdir(path.join(box.state, PIN_HISTORY_DIRECTORY)); }
       const report = await readiness(box.manager(), box.workspace, 5);
@@ -727,11 +732,11 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('does not accept a Vibe changed under the same version, file and RECORD row alike, once its manifest is deleted', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
-    const changed = path.join(box.sitePackages('3.1.5'), 'vibe', '__init__.py');
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
+    const changed = path.join(box.sitePackages(minimumVibe), 'vibe', '__init__.py');
     const bytes = Buffer.from('__version__ = "swapped"\n');
     await writeFile(changed, bytes);
-    const record = path.join(box.sitePackages('3.1.5'), 'mistral_vibe-3.1.5.dist-info', 'RECORD');
+    const record = path.join(box.sitePackages(minimumVibe), `mistral_vibe-${minimumVibe}.dist-info`, 'RECORD');
     const row = `vibe/__init__.py,sha256=${createHash('sha256').update(bytes).digest('base64url')},${bytes.length}`;
     await writeFile(record, (await readFile(record, 'utf8')).split('\n').map((line) => line.startsWith('vibe/__init__.py,') ? row : line).join('\n'));
     await rm(box.manifest);
@@ -746,7 +751,7 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('keeps reporting a preparation that failed to run for a minute instead of starting it again, then retries', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     await rm(receiptPath(box.config, box.state));
     let clock = Date.now();
     let failing = true;
@@ -770,7 +775,7 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('starts a different refresh at once when it becomes due inside the minute a failed one is remembered', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     await rm(receiptPath(box.config, box.state));
     let clock = Date.now();
     let failing = true;
@@ -780,17 +785,17 @@ describe('Vibe worker refresh at readiness', () => {
     expect(box.calls).toHaveLength(1);
     failing = false;
     clock += 10_000;
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     const started = await readiness(manager, box.workspace);
     expect(codes(started)).toEqual(['VSUP_PREPARING']);
     expect(started.worker_refresh).toMatchObject({ status: 'running' });
-    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { version: '3.1.6' } });
+    expect(await readiness(manager, box.workspace, 60)).toMatchObject({ eligible: true, worker: { version: nextVibe } });
     expect(box.pins.count).toBe(1);
-    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe('3.1.6');
+    expect(parsePinManifest(await readFile(box.manifest, 'utf8')).version).toBe(nextVibe);
   }, 60_000);
 
   it('refuses a start with a missing receipt without spending its grant, and the same grant starts after readiness', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     await rm(receiptPath(box.config, box.state));
     const manager = box.manager();
     const start = await grant(manager, box.workspace);
@@ -804,7 +809,7 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('writes nothing for a missing manifest or receipt while a restart is required', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     const manager = box.manager();
     await manager.initialize();
     await box.writeConfig('[limits]\nmax_turns_review = 7\n');
@@ -820,8 +825,8 @@ describe('Vibe worker refresh at readiness', () => {
   }, 60_000);
 
   it('never pins a missing manifest over an install whose RECORD has a row without a hash', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
-    const record = path.join(box.sitePackages('3.1.5'), 'mistral_vibe-3.1.5.dist-info', 'RECORD');
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
+    const record = path.join(box.sitePackages(minimumVibe), `mistral_vibe-${minimumVibe}.dist-info`, 'RECORD');
     await writeFile(record, (await readFile(record, 'utf8')).split('\n').map((line) => line.startsWith('_native.so,') ? '_native.so,,' : line).join('\n'));
     await rm(box.manifest);
     await rm(receiptPath(box.config, box.state));
@@ -840,7 +845,7 @@ describe('Vibe worker refresh at readiness', () => {
       ['directory', 'manifest-unreadable', async (manifest) => { await rm(manifest); await mkdir(manifest); }]
     ];
     for (const [label, reason, change] of cases) {
-      const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+      const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
       await change(box.manifest, box.root);
       const report = await readiness(box.manager(), box.workspace, 5);
       expect(codes(report), label).toContain('VSUP_VIBE_VERSION_UNSUPPORTED');
@@ -849,7 +854,7 @@ describe('Vibe worker refresh at readiness', () => {
       expect(box.pins.count, label).toBe(0);
       expect(box.calls, label).toHaveLength(0);
     }
-    const kept = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const kept = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     await writeFile(kept.manifest, '{', { mode: 0o600 });
     await readiness(kept.manager(), kept.workspace, 5);
     expect(await readFile(kept.manifest, 'utf8')).toBe('{');
@@ -858,9 +863,9 @@ describe('Vibe worker refresh at readiness', () => {
 
 describe('worker changes around a run', () => {
   it('warns when the worker was updated while a run was in progress, and not otherwise', async () => {
-    const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe, nextVibe], initial: minimumVibe });
     const manager = box.manager();
-    await writeFile(path.join(box.environments['3.1.5']!.directory, 'scenario.json'), JSON.stringify(scenario('3.1.5', [{ op: 'hold' }])));
+    await writeFile(path.join(box.environments[minimumVibe]!.directory, 'scenario.json'), JSON.stringify(scenario(minimumVibe, [{ op: 'hold' }])));
     const steady = await (await grant(manager, box.workspace, 0))();
     await vi.waitFor(async () => expect((await manager.status({ run_id: steady.run_id })).state).toBe('running'), { timeout: 10_000 });
     await manager.close({ run_id: steady.run_id });
@@ -868,29 +873,29 @@ describe('worker changes around a run', () => {
     expect(steadyResult.warnings.filter((warning) => warning.startsWith('worker_updated_during_run'))).toEqual([]);
     const updated = await (await grant(manager, box.workspace, 0))();
     await vi.waitFor(async () => expect((await manager.status({ run_id: updated.run_id })).state).toBe('running'), { timeout: 10_000 });
-    await box.swap('3.1.6');
+    await box.swap(nextVibe);
     await manager.close({ run_id: updated.run_id });
     const result = await manager.result({ run_id: updated.run_id, detail: 'full' }) as { state: string; warnings: string[] };
-    expect(result.warnings.filter((warning) => warning.startsWith('worker_updated_during_run'))).toEqual([expect.stringMatching(/^worker_updated_during_run: Vibe 3\.1\.5 -> 3\.1\.6 was installed while this run was in progress/)]);
+    expect(result.warnings.filter((warning) => warning.startsWith('worker_updated_during_run'))).toEqual([expect.stringMatching(new RegExp(`^worker_updated_during_run: Vibe ${literally(minimumVibe)} -> ${literally(nextVibe)} was installed while this run was in progress`))]);
     expect(result.state).not.toBe('completed');
   }, 60_000);
 
   it('warns when the worker could not be re-read after a run', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     const manager = box.manager();
-    await writeFile(path.join(box.environments['3.1.5']!.directory, 'scenario.json'), JSON.stringify(scenario('3.1.5', [{ op: 'hold' }])));
+    await writeFile(path.join(box.environments[minimumVibe]!.directory, 'scenario.json'), JSON.stringify(scenario(minimumVibe, [{ op: 'hold' }])));
     const run = await (await grant(manager, box.workspace, 0))();
     await vi.waitFor(async () => expect((await manager.status({ run_id: run.run_id })).state).toBe('running'), { timeout: 10_000 });
-    await rename(path.join(box.sitePackages('3.1.5'), 'mistral_vibe-3.1.5.dist-info'), path.join(box.root, 'aside'));
+    await rename(path.join(box.sitePackages(minimumVibe), `mistral_vibe-${minimumVibe}.dist-info`), path.join(box.root, 'aside'));
     await manager.close({ run_id: run.run_id });
     const result = await manager.result({ run_id: run.run_id, detail: 'full' }) as { warnings: string[] };
     expect(result.warnings.filter((warning) => warning.startsWith('worker_updated_during_run'))).toEqual([expect.stringMatching(/could not be re-read after the run \(dist-info-missing\); it may have been updated or removed/)]);
   }, 60_000);
 
   it('offers the authorize command again for a launch that never sent the task', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     const manager = box.manager();
-    await writeFile(path.join(box.environments['3.1.5']!.directory, 'scenario.json'), JSON.stringify({ name: 'startup-failure', serverVersion: '3.1.5', startup: { exitCode: 1, stderr: 'Error: the Unified Harness runtime could not be loaded' } }));
+    await writeFile(path.join(box.environments[minimumVibe]!.directory, 'scenario.json'), JSON.stringify({ name: 'startup-failure', serverVersion: minimumVibe, startup: { exitCode: 1, stderr: 'Error: the Unified Harness runtime could not be loaded' } }));
     const finished = await (await grant(manager, box.workspace))();
     expect(finished).toMatchObject({ state: 'failed', result: { execution_state: 'not_started' } });
     const status = await manager.status({ run_id: finished.run_id }) as { next_action: string; task_authorize?: { argv: string[]; request_template: { operation: string; request: { cwd: string } } } };
@@ -905,7 +910,7 @@ describe('worker changes around a run', () => {
   }, 60_000);
 
   it('keeps the ordinary next action for a run that did start', async () => {
-    const box = await vibeBox({ versions: ['3.1.5'], initial: '3.1.5' });
+    const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     const manager = box.manager();
     const finished = await (await grant(manager, box.workspace))();
     const status = await manager.status({ run_id: finished.run_id }) as { next_action: string; task_authorize?: unknown };

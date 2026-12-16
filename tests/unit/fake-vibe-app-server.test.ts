@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CLIENT_ENTRYPOINT, parseConfigReadResult } from '../../src/backends/app-server/protocol.js';
+import { MINIMUM_VIBE_VERSION } from '../../src/backends/app-server/supported-vibe.js';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const fixture = path.join(root, 'tests', 'fixtures', 'fake-vibe-app-server.mjs');
@@ -192,7 +193,7 @@ describe('fake vibe-app-server handshake and strictness', () => {
     expect(at(early, 'error.code')).toBe('not_initialized');
     const result = await client.handshake();
     expect(Object.keys(result).sort()).toEqual(['processId', 'serverInfo']);
-    expect(result.serverInfo).toEqual({ name: 'vibe-app-server', version: '3.1.5' });
+    expect(result.serverInfo).toEqual({ name: 'vibe-app-server', version: MINIMUM_VIBE_VERSION });
     expect(result.processId).toBe(client.child.pid);
     expect(at(await client.call('initialize', { clientInfo: { name: 'a', version: '1' } }), 'error.code')).toBe('invalid_request');
     expect(at(await client.call('shell/run', {}), 'error.code')).toBe('method_not_found');
@@ -282,7 +283,7 @@ describe('fake vibe-app-server handshake and strictness', () => {
       child.stdout.once('data', (chunk: string) => resolve(chunk));
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'a', version: '1' } } })}\n`);
     });
-    expect(JSON.parse(line).result.serverInfo.version).toBe('3.1.5');
+    expect(JSON.parse(line).result.serverInfo.version).toBe(MINIMUM_VIBE_VERSION);
     child.kill('SIGKILL');
   });
 });
@@ -335,8 +336,8 @@ describe('fake vibe-app-server session and read-back', () => {
     expect(selection.hooksCount).toBe(0);
   });
 
-  it('serves Vibe 3.1.5 config/read response without harnessSelectionSource', async () => {
-    const client = new FakeClient({ name: 'vibe3-config-read', serverVersion: '3.1.5' });
+  it('serves the minimum Vibe config/read response without harnessSelectionSource', async () => {
+    const client = new FakeClient({ name: 'vibe3-config-read', serverVersion: MINIMUM_VIBE_VERSION });
     await client.open();
     const selection = await client.ok('config/read', { sessionId: 'fake-session-0001' });
     expect(selection.harnessSelectionSource).toBeUndefined();

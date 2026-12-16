@@ -11,6 +11,7 @@ import { workspaceDenylist } from '../../src/backends/app-server/session-config.
 import { workerRules } from '../../src/core/worker-context.js';
 import { makeFakeVibeEnvironment } from './support/fake-vibe-environment.js';
 import { makeLaunchableFakeVibe } from './support/launchable-fake-vibe.js';
+import { vibeAbove } from './support/vibe-versions.js';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const script = path.join(root, 'scripts', 'v2-conformance-check.mjs');
@@ -169,7 +170,7 @@ describe('v2 conformance check against the scripted fake app-server', () => {
   }, 90_000);
 
   it('prepares a newer installed release against its actual manifest identity without inference', async () => {
-    const version = '3.1.5';
+    const version = vibeAbove(1);
     const fake = await makeLaunchableFakeVibe(path.join(scratch, 'newer'), { version, scenario: { name: 'newer-version', serverVersion: version, harnessSelectionSource: null } });
     const result = await runCheck(['--manifest', fake.manifest, '--executable', fake.appServer, '--mode', 'review', '--settle-ms', '0', '--pin-runs', '1']);
     expect(result.code, result.stderr).toBe(0);

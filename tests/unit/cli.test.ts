@@ -8,6 +8,7 @@ import { applyCodexPlan, planCodexConfig } from '../../src/cli/codex.js';
 import { parseSetupArgs } from '../../src/cli/setup.js';
 import { generatePinManifest, serializePinManifest } from '../../src/backends/app-server/pin.js';
 import { makeFakeVibeEnvironment } from './support/fake-vibe-environment.js';
+import { minimumVibe } from './support/vibe-versions.js';
 
 const dirs: string[] = [];
 const output: string[] = [];
@@ -208,7 +209,7 @@ describe('CLI diagnostics for the app-server runtime', () => {
     await installation();
     await runCli(['doctor', '--json']);
     const report = JSON.parse(output.join('')) as { checks: Array<{ name: string; ok: boolean; version?: string }>; provenance: { backend: string } };
-    expect(report.checks.find((entry) => entry.name === 'vibe')).toMatchObject({ ok: true, version: '3.1.5' });
+    expect(report.checks.find((entry) => entry.name === 'vibe')).toMatchObject({ ok: true, version: minimumVibe });
     expect(report.provenance.backend).toBe('app-server');
     expect(report.checks.some((entry) => entry.name.includes('acp'))).toBe(false);
   }, 30_000);

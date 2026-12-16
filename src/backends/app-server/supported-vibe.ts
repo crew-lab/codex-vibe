@@ -1,6 +1,6 @@
 import { isStableVersionAtLeast } from '../../core/stable-version.js';
 
-export const MINIMUM_VIBE_VERSION = '3.1.5';
+export const MINIMUM_VIBE_VERSION = '3.2.4';
 export const SUPPORTED_VIBE = MINIMUM_VIBE_VERSION;
 export const VIBE_3_CANDIDATE = MINIMUM_VIBE_VERSION;
 export type SelectableVibeVersion = string;

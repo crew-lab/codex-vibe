@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { JsonRpcClient, JsonRpcServerError, type JsonRpcClientOptions } from '../../src/backends/app-server/jsonrpc.js';
+import { minimumVibe } from './support/vibe-versions.js';
 import {
   ProtocolParseError,
   approvalOutput,
@@ -641,7 +642,7 @@ describe('against the scripted fake vibe-app-server', () => {
   it('drives the whole one-shot sequence with strict builders and tolerant parsers', async () => {
     const session = openFixture('allowed-call');
     const { init, started } = await handshakeAndStart(session);
-    expect(init).toMatchObject({ serverName: 'vibe-app-server', serverVersion: '3.1.5' });
+    expect(init).toMatchObject({ serverName: 'vibe-app-server', serverVersion: minimumVibe });
     expect(started.state.session).toMatchObject({ id: sessionId, harness: 'unified', cwd: workspace });
     expect(started.state.eventId).toBe(7);
     const { runtimeBefore, runtimeAfter, configRead, turn: startedTurn } = await readbackAndTurn(session);

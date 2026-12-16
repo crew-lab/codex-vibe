@@ -8,6 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parsePinManifest } from '../../src/backends/app-server/pin.js';
 import { makeFakeVibeEnvironment } from '../unit/support/fake-vibe-environment.js';
+import { minimumVibe } from '../unit/support/vibe-versions.js';
 
 const exec = promisify(execFile);
 const cli = path.join(process.env.VIBE_SUPERVISOR_TEST_DIST ?? path.resolve(import.meta.dirname, '../../dist'), 'cli.js');
@@ -53,7 +54,7 @@ describe('a configuration without paths.vibe_pin_manifest does not block its own
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    expect(parsePinManifest(await readFile(output, 'utf8')).version).toBe('3.1.5');
+    expect(parsePinManifest(await readFile(output, 'utf8')).version).toBe(minimumVibe);
   });
 
   it('pin-manifest asks for --output when neither the configuration nor the command line names one', async () => {
