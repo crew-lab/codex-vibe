@@ -20,6 +20,21 @@ const failedWith = (code: string | null) => turn({ status: 'failed', error: code
 const fatal: EventFatal = { code: 'unapproved_effect', message: 'file_system.write_file was allowed', tool: 'file_system.write_file', entryId: 'effect-1' };
 
 describe('turn outcome mapping', () => {
+  it('classifies the Vibe HTTP 400 invalid-model envelope without retry advice', () => {
+    const model = 'handoff-invalid-model-20261216';
+    const message = 'API error occurred: Status 400. Body: ' + JSON.stringify({
+      object: 'error', message: `Invalid model: ${model}`, type: 'invalid_model', param: null, code: '1500', raw_status_code: 400
+    });
+    const result = mapOutcome({ model, turn: turn({ status: 'failed', error: { code: 'backend_error', message, details: { httpStatus: 400 } } }), hasFinalMessage: false });
+    expect(result).toMatchObject({
+      state: 'failed', error: {
+        code: 'VSUP_BACKEND_ERROR', retryable: false, message: expect.stringContaining(model),
+        remediation: expect.stringContaining('Set vibe_model'),
+        details: { reason: 'invalid_model', classification: 'configuration', model, error_code: 'backend_error', http_status: 400, message }
+      }
+    });
+  });
+
   it('maps a normal completion, warning when there is no final message', () => {
     expect(mapOutcome({ turn: turn(), hasFinalMessage: true })).toEqual({ state: 'completed', stopReason: 'end_turn', warnings: [] });
     expect(mapOutcome({ turn: turn(), hasFinalMessage: false })).toEqual({ state: 'completed', stopReason: 'end_turn', warnings: [NO_FINAL_MESSAGE_WARNING] });

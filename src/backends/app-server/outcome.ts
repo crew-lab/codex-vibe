@@ -118,6 +118,19 @@ function transientHttpStatus(status: number | undefined): boolean {
   return status === undefined || (status >= 500 && status <= 599) || TRANSIENT_HTTP_STATUSES.has(status);
 }
 
+function providerRejectedModel(error: TurnError): boolean {
+  if (error.code === 'invalid_model') return true;
+  if (error.code !== 'backend_error' || error.httpStatus !== 400) return false;
+  const body = error.message?.match(/^API error occurred: Status 400\. Body: (\{[\s\S]*\})$/)?.[1];
+  if (body === undefined) return false;
+  try {
+    const response: { object?: unknown; type?: unknown } | null = JSON.parse(body);
+    return response?.object === 'error' && response.type === 'invalid_model';
+  } catch {
+    return false;
+  }
+}
+
 function auditedEditSurvivesProviderFailure(input: OutcomeInput, error: TurnError): boolean {
   return input.mode === 'edit' && input.auditClean === true && (input.auditedWrites ?? 0) > 0 && TRANSIENT_PROVIDER_CODES.has(error.code) && transientHttpStatus(error.httpStatus) && !providerRefusedForAnotherReason(error);
 }
@@ -126,8 +139,11 @@ function errorOutcome(input: OutcomeInput, turn: Turn): RunOutcome | null {
   const error = turn.error;
   if (error === null) return null;
   const model = input.model;
-  if (auditedEditSurvivesProviderFailure(input, error)) return { state: 'completed', stopReason: STOP_REASON_PROVIDER_ERROR, warnings: [providerErrorWarning(error.rawCode, error.message)] };
   const details = { error_code: error.rawCode ?? 'unknown', ...(error.message === null ? {} : { message: error.message.slice(0, 300) }), ...(error.httpStatus === undefined ? {} : { http_status: error.httpStatus }) };
+  if (providerRejectedModel(error)) {
+    return failure('VSUP_BACKEND_ERROR', `The Vibe provider rejected ${model === undefined ? 'the configured model' : `model ${model}`}. Set vibe_model to a model this account can use, then restart the supervisor.`, { ...details, classification: 'configuration', reason: 'invalid_model', ...(model === undefined ? {} : { model }) }, false, REASON_REMEDIATION.provider_refused);
+  }
+  if (auditedEditSurvivesProviderFailure(input, error)) return { state: 'completed', stopReason: STOP_REASON_PROVIDER_ERROR, warnings: [providerErrorWarning(error.rawCode, error.message)] };
   switch (error.code) {
     case 'invalid_api_key':
       if (providerRefusedForAnotherReason(error)) {
@@ -140,8 +156,6 @@ function errorOutcome(input: OutcomeInput, turn: Turn): RunOutcome | null {
       return failure('VSUP_BACKEND_ERROR', 'Vibe could not check its sign-in (for example while the computer slept), so no request reached the provider; the same request may pass later.', { ...details, reason: 'credential_unavailable' }, true, REASON_REMEDIATION.credential_unavailable);
     case 'pricing_unavailable':
       return failure('VSUP_BACKEND_ERROR', `Vibe refused the turn because it applies a price budget but has no price${model === undefined ? '' : ` for model ${model}`}. The supervisor sets no price budget in Vibe, so the budget came from Vibe itself; details carry what Vibe reported.`, { ...details, reason: 'pricing_unavailable', ...(model === undefined ? {} : { model }) }, false, REASON_REMEDIATION.pricing_unavailable);
-    case 'invalid_model':
-      return failure('VSUP_BACKEND_ERROR', 'The Vibe provider rejected the configured model; this is a configuration failure.', { ...details, classification: 'configuration' });
     case 'context_too_long':
     case 'response_too_long':
       return failure('VSUP_OUTPUT_LIMIT', 'The model hit its context or response length limit.', { ...details, classification: 'length' });

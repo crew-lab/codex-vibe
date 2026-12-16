@@ -40,3 +40,10 @@ Resumed at handoff step 2 on `66e0f9f`, which adds the step 1 evidence to source
 - Step 4 failed its diagnostic acceptance criterion. A separate supervisor connection selected `handoff-invalid-model-20261216` and passed readiness. Run `d9a62abf-c4a0-4ae9-b6ba-c3811e6e5cd8` made one model call and read no files. The provider returned HTTP 400, type `invalid_model`, code `1500`, and message `Invalid model: handoff-invalid-model-20261216`.
 - The supervisor returned code `VSUP_BACKEND_ERROR`, no classified reason, and message `The Vibe backend reported a turn error (backend_error).` It marked the error retryable and advised `Inspect backend diagnostics and retry if the problem is transient.` The model was named only in the provider detail, and the remediation did not say to change `vibe_model`. See [invalid-model.json](invalid-model.json).
 - Both runs were closed and recorded. Stopped at step 4, with no retry and no later trials.
+
+## Invalid-model fix and rebuild
+
+- The supervisor now classifies the observed Vibe HTTP 400 `invalid_model` envelope as `VSUP_BACKEND_ERROR` with reason `invalid_model` and classification `configuration`. The top-level message names the configured model and the remediation tells the operator to change `vibe_model` and restart. The error is non-retryable.
+- The focused suite passed all 33 tests. Packaging passed the release checks with 2,085 tests passed and one skipped, and all delivery checksums verified. The rebuilt archive SHA-256 is `2b9505cc0b13ea307e0241527879cc025c83b609e1029394ee441413c1346ed8`.
+- The archive installed in a new private prefix and reported 2.2.3. The next command, `pin-manifest`, returned `VSUP_CONFIG_INVALID`: the installation command appended `vibe_pin_manifest` under `[experimental]` instead of placing it under `[paths]`.
+- Stopped at the first failure. The Codex registration was not changed and step 4 was not rerun. Resume by correcting the new candidate's config, then verifying the pin and registration.
