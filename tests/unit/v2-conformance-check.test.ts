@@ -317,7 +317,7 @@ describe('v2 conformance check against the scripted fake app-server', () => {
   }, 60_000);
 
   it('names the default model, reads it back and records the selection when Vibe defaults to another one', async () => {
-    const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), { scenario: { name: 'default-model-moved', models: ['mistral-large-4-0', 'mistral-medium-3.5'], defaultModel: 'mistral-large-4-0' } });
+    const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), { scenario: { name: 'built-in-model-gone' } });
     const result = await runCheck(['--manifest', fake.manifest, '--executable', fake.appServer, '--mode', 'review']);
 
     expect(result.code, result.stderr).toBe(0);
@@ -326,7 +326,7 @@ describe('v2 conformance check against the scripted fake app-server', () => {
     expect(at(result.report, 'gates.model-selection')).toEqual({ requested: 'mistral-medium-3.5', selected: true, provider_name: 'mistral-medium-3.5', account_access: 'needs-hosted-run' });
   }, 60_000);
 
-  it('fails with the setting to change when Vibe does not offer the configured model and falls back to its default', async () => {
+  it('fails when Vibe does not take the model entry and falls back to its built-in model', async () => {
     const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), { scenario: { name: 'model-not-offered', models: ['mistral-large-4-0'], defaultModel: 'mistral-large-4-0' } });
     const config = path.join(scratch, 'config.toml');
     await writeFile(config, `version = 1\nvibe_model = "retired-model"\n\n[paths]\napp_server = ${JSON.stringify(fake.appServer)}\nvibe_pin_manifest = ${JSON.stringify(fake.manifest)}\n`, { mode: 0o600 });
@@ -336,7 +336,7 @@ describe('v2 conformance check against the scripted fake app-server', () => {
     expect(result.report.result).toBe('fail');
     expect(findingIds(result.report, 'fail')).toContain('model-not-selected');
     const finding = (result.report.findings as Json[]).find((item) => item.id === 'model-not-selected')!;
-    expect(finding.message).toBe('Vibe did not select the configured model "retired-model"; it reports "mistral-large-4-0". Set vibe_model to a model this Vibe version offers, then restart the supervisor.');
+    expect(finding.message).toBe('Vibe did not select the configured model "retired-model"; it reports "mistral-large-4-0". Vibe did not take the model entry the supervisor wrote.');
     expect(at(result.report, 'gates.model-selection.selected')).toBe(false);
   }, 60_000);
 

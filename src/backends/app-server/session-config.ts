@@ -18,6 +18,7 @@ export const AGENT_NAMES: Readonly<Record<RunMode, string>> = { review: 'supervi
 export const PRIVATE_DIRECTORY_NAMES = { home: 'child-home', vibeHome: 'vibe-home', tmp: 'tmp' } as const;
 export const TOOL_PERMISSION = PINNED_WIRE.toolPermission;
 export const LOG_LEVEL = 'ERROR';
+const MODEL_PROVIDER = 'mistral';
 
 const SECRET_FILE_PATTERNS = ['.env', '.env.*', '.envrc', '.envrc.*', '*.pem', '*.key', '*.p12', '*.pfx'];
 const RESERVED_DIRECTORIES = ['.git', '.vibe', '.agents'];
@@ -153,7 +154,7 @@ export function buildSessionConfig(input: SessionConfigInput): SessionConfigPlan
     directories,
     agentConfig: { cwd: workspace, agent, enabledTools: [...tools], disabledTools: [...DISABLED_TOOLS], maxTurns: input.maxTurns, systemPrompt: workerRules('vibe', input.mode) },
     profile: { directory: profileDirectory, file: path.join(profileDirectory, `${agent}.toml`), document, content: stringify(document) },
-    privateConfig: stringify({ tools: Object.fromEntries(tools.map((tool) => [tool, { denylist }])) }),
+    privateConfig: stringify({ models: [{ name: model, alias: model, provider: MODEL_PROVIDER }], tools: Object.fromEntries(tools.map((tool) => [tool, { denylist }])) }),
     environment: buildEnvironment(directories, agent, model),
     expectation: buildExpectation(workspace, agent, tools, denylist, sessionThinking(input.mode, input.reviewThinking, input.editThinking), model)
   };

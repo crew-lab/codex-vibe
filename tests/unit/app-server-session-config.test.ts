@@ -46,13 +46,25 @@ describe('session agentConfig', () => {
     await writeSessionFiles(plan);
     const configPath = path.join(plan.directories.vibeHome, 'config.toml');
     const tools = Object.fromEntries(PROFILE_TOOLS.edit.map((tool) => [tool, { denylist: workspaceDenylist(workspace) }]));
-    expect(parse(await readFile(configPath, 'utf8'))).toEqual({ tools });
+    expect(parse(await readFile(configPath, 'utf8'))).toEqual({ models: [{ name: 'mistral-medium-3.5', alias: 'mistral-medium-3.5', provider: 'mistral' }], tools });
     expect((await stat(configPath)).mode & 0o777).toBe(0o600);
     expect(plan.profile.document).not.toHaveProperty('safety');
     expect(plan.profile.document.tools.edit).toEqual({ permission: 'ask' });
     expect(plan.expectation.toolPolicies.edit).toEqual({ permission: 'ask', denylist: workspaceDenylist(workspace) });
     expect(plan.environment.VIBE_ENABLE_MODEL_CATALOG).toBe('false');
     expect(plan.environment.VIBE_EXPERIMENTAL_ENABLE_MODEL_CATALOG).toBeUndefined();
+  });
+
+  it('writes the session model as the one model entry of the private config for review and edit', async () => {
+    for (const mode of ['review', 'edit'] as const) {
+      const plan = buildSessionConfig({ mode, workspace, runDirectory: path.join(temporary, mode), maxTurns: 12, model: 'example-model' });
+      await writeSessionFiles(plan);
+      const entry = [{ name: 'example-model', alias: 'example-model', provider: 'mistral' }];
+      expect(parse(plan.privateConfig).models).toEqual(entry);
+      expect(parse(await readFile(path.join(plan.directories.vibeHome, 'config.toml'), 'utf8')).models).toEqual(entry);
+      expect(plan.environment.VIBE_ACTIVE_MODEL).toBe('example-model');
+      expect(plan.environment.VIBE_ENABLE_MODEL_CATALOG).toBe('false');
+    }
   });
 
   it('builds the review profile exactly', () => {

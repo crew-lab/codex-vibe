@@ -25,7 +25,7 @@ function at(value: unknown, dotted: string): unknown {
 
 async function thinking(client: FakeClient): Promise<unknown> {
   const effective = await client.ok('config/effective/read', { sessionId: 'fake-session-0001' });
-  return at((at(effective, 'config.models') as Json)['mistral-medium-3.5'], 'thinking');
+  return at((at(effective, 'config.models') as Json)['mistral-large-4-0'], 'thinking');
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

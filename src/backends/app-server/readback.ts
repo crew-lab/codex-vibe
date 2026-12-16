@@ -137,6 +137,7 @@ export function compareReadback(expected: ReadbackExpectation, observed: Readbac
   const alias = active?.alias ?? undefined;
   if (options.checkThinking) equal('runtime.config.activeModel.thinking', expected.thinking, active?.thinking ?? undefined);
   equal(ACTIVE_MODEL_ALIAS_FIELD, expected.model, alias);
+  equal(`config.${describePath(['models', expected.model, 'name'])}`, expected.model, valueAt(config, ['models', expected.model, 'name']));
   if (options.checkThinking && alias !== undefined) equal(`config.${describePath(['models', alias, 'thinking'])}`, expected.thinking, valueAt(config, ['models', alias, 'thinking']));
 
   return mismatches;
@@ -150,7 +151,7 @@ function formatValue(value: unknown): string {
 
 export function modelNotSelectedMessage(mismatch: ReadbackMismatch): string {
   const reported = mismatch.actual === undefined ? 'no active model' : formatValue(mismatch.actual);
-  return `Vibe did not select the configured model ${formatValue(mismatch.expected)}; it reports ${reported}. Set vibe_model to a model this Vibe version offers, then restart the supervisor.`;
+  return `Vibe did not select the configured model ${formatValue(mismatch.expected)}; it reports ${reported}. Vibe did not take the model entry the supervisor wrote.`;
 }
 
 export type IssueRedactor = (text: string) => string;

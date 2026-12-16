@@ -850,7 +850,7 @@ describe('app-server backend: startup failures', () => {
     ['bypassed tool permissions', { runtime: { bypassToolPermissions: true } }, 'runtime.bypassToolPermissions'],
     ['an MCP source', { runtime: { mcpSources: [{ name: 'x' }] } }, 'runtime.mcp.sources'],
     ['an extra tool', { runtime: { tools: ['read_file', 'write_file'] } }, 'runtime.tools'],
-    ['settings the environment did not apply', { effectiveFromEnv: false }, 'config.enable_subagents']
+    ['settings the environment did not apply', { effectiveFromEnv: false, defaultModel: 'mistral-medium-3.5' }, 'config.enable_subagents']
   ])('fails the run on %s', async (_label, patch, field) => {
     const harness = new Harness({ name: 'readback-variant', steps: [{ op: 'say', text: 'must never run' }], ...patch });
     const failure = await rejection(harness.start());
@@ -871,8 +871,8 @@ describe('app-server backend: startup failures', () => {
     harness.expectCleanedUp();
   });
 
-  it('runs on the model the supervisor names when Vibe defaults to another one', async () => {
-    const harness = new Harness({ name: 'default-model-moved', models: ['mistral-large-4-0', 'mistral-medium-3.5'], defaultModel: 'mistral-large-4-0', steps: [{ op: 'say', text: 'done' }, { op: 'end' }] });
+  it('runs on the model entry the supervisor writes when Vibe does not have that model built in', async () => {
+    const harness = new Harness({ name: 'built-in-model-gone', steps: [{ op: 'say', text: 'done' }, { op: 'end' }] });
     const terminal = await harness.run();
 
     expect(terminal.state).toBe('completed');
@@ -888,12 +888,12 @@ describe('app-server backend: startup failures', () => {
     expect(harness.states.flatMap((item) => item.update?.modelObservations ?? []).at(-1)).toMatchObject({ alias: 'mistral-large-4-0', requested_model: 'mistral-large-4-0' });
   });
 
-  it('fails before the first turn when Vibe falls back from a model it does not offer to its own default', async () => {
-    const harness = new Harness({ name: 'model-not-offered', models: ['mistral-large-4-0'], defaultModel: 'mistral-large-4-0', steps: [{ op: 'say', text: 'must never run' }] });
+  it('fails before the first turn when Vibe does not take the model entry and falls back to its built-in model', async () => {
+    const harness = new Harness({ name: 'model-entry-not-applied', models: ['mistral-large-4-0'], steps: [{ op: 'say', text: 'must never run' }] });
     const failure = await rejection(harness.start());
 
     expect(failure).toMatchObject({ code: 'VSUP_BACKEND_ERROR', retryable: false, details: { reason: 'model_not_selected', classification: 'configuration', configured_model: 'mistral-medium-3.5', active_model: 'mistral-large-4-0' } });
-    expect(failure.message).toContain('vibe_model');
+    expect(failure.message).toContain('Vibe did not take the model entry the supervisor wrote.');
     expect(failure.remediation).toBe(REASON_REMEDIATION.model_not_selected);
     expect(failure.details?.fields).toEqual(expect.arrayContaining(['runtime.config.activeModel.alias', 'config.active_model']));
     expect(harness.frames('config/model/write')).toHaveLength(0);

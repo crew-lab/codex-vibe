@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { vibeHomeModels } from './fake-vibe-home.mjs';
 
+const BUILT_IN_MODELS = [{ name: 'mistral-large-4-0', alias: 'mistral-large-4-0', provider: 'mistral' }];
 const MAX_INBOUND_LINE_BYTES = 1024 * 1024;
 const MAX_OUTBOUND_FRAME_BYTES = 8 * 1024 * 1024;
 const MAX_OUTBOUND_QUEUE_BYTES = 32 * 1024 * 1024;
@@ -801,11 +803,20 @@ function envOverrides() {
 }
 
 function initialModel() {
-  const known = scenario.models ?? ['mistral-medium-3.5'];
+  const table = scenario.models
+    ? scenario.models.map((alias) => ({ name: alias, alias, provider: 'mistral' }))
+    : [...BUILT_IN_MODELS, ...vibeHomeModels(process.env.VIBE_HOME)];
+  const known = table.map((entry) => entry.alias);
   const fallback = scenario.defaultModel ?? known[0];
   const requested = scenario.effectiveFromEnv === false ? undefined : process.env.VIBE_ACTIVE_MODEL;
   const pinned = typeof requested === 'string' && known.includes(requested);
-  return { modelAlias: pinned ? requested : fallback, modelPinned: pinned };
+  return { modelAlias: pinned ? requested : fallback, modelPinned: pinned, modelTable: table };
+}
+
+function modelsConfig(session) {
+  const models = Object.fromEntries(session.modelTable.map((entry) => [entry.alias, { name: entry.name, provider: entry.provider }]));
+  models[session.modelAlias] = { ...models[session.modelAlias], thinking: session.reasoningEffort };
+  return models;
 }
 
 function effectiveConfig() {
@@ -813,7 +824,7 @@ function effectiveConfig() {
   const options = session.agentConfig;
   const base = {
     active_model: session.modelPinned ? session.modelAlias : '',
-    models: { [session.modelAlias]: { thinking: session.reasoningEffort } },
+    models: modelsConfig(session),
     enabled_tools: options.enabledTools ?? [],
     disabled_tools: options.disabledTools ?? [],
     mcp_servers: options.mcpServers ?? [],
@@ -835,7 +846,7 @@ function effectiveConfig() {
   };
   if (scenario.effectiveFromEnv !== false) mergeDeep(base, envOverrides());
   base.active_model = session.modelPinned ? session.modelAlias : '';
-  if (session.thinkingWritten) base.models[session.modelAlias] = { thinking: session.reasoningEffort };
+  if (session.thinkingWritten) base.models[session.modelAlias] = { ...base.models[session.modelAlias], thinking: session.reasoningEffort };
   if (scenario.effectiveConfig) mergeDeep(base, scenario.effectiveConfig);
   if (state.currentSessionId && scenario.afterHandoff?.effectiveConfig) mergeDeep(base, scenario.afterHandoff.effectiveConfig);
   return base;

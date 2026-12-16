@@ -2,6 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from 'smol-toml';
 
+export function vibeHomeModels(vibeHome) {
+  const configPath = vibeHome ? path.join(vibeHome, 'config.toml') : null;
+  if (configPath === null || !fs.existsSync(configPath)) return [];
+  const models = parse(fs.readFileSync(configPath, 'utf8')).models ?? [];
+  return models.map((entry) => ({ name: entry.name, alias: entry.alias ?? entry.name, provider: entry.provider }));
+}
+
 export function vibeHomeTools(vibeHome) {
   const agents = path.join(vibeHome, 'agents');
   const configPath = path.join(vibeHome, 'config.toml');

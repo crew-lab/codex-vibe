@@ -3,7 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { stringify } from 'smol-toml';
+import { parse, stringify } from 'smol-toml';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CLIENT_ENTRYPOINT,
@@ -51,7 +51,7 @@ function assign(target: Json, segments: readonly string[], value: unknown): void
 function cleanWire(expectation: ReadbackExpectation, thinking: string): { start: unknown; runtime: unknown; effective: unknown } {
   const config: Json = {
     active_model: '',
-    models: { [alias]: { thinking } },
+    models: { [alias]: { name: alias, provider: 'mistral', thinking } },
     enabled_tools: [...expectation.tools],
     disabled_tools: [...expectation.disabledTools],
     tools: Object.fromEntries(Object.entries(expectation.toolPolicies).map(([name, policy]) => [name, { permission: policy.permission, denylist: [...policy.denylist] }])),
@@ -216,7 +216,7 @@ describe('compareReadback on unit inputs', () => {
     ['the default agent', (wire) => { delete ((wire.effective as Json).config as Json).default_agent; }, ['config.default_agent']],
     ['a nested setting parent', (wire) => { delete ((wire.effective as Json).config as Json).session_logging; }, ['config.session_logging.enabled', 'config.session_logging.generate_titles']],
     ['the thinking field', (wire) => { ((wire.runtime as Json).runtime as Json).config = {}; }, ['runtime.config.activeModel.thinking', 'runtime.config.activeModel.alias']],
-    ['the model entry', (wire) => { delete (((wire.effective as Json).config as Json).models as Json)[alias]; }, [`config.models["${alias}"].thinking`]]
+    ['the model entry', (wire) => { delete (((wire.effective as Json).config as Json).models as Json)[alias]; }, [`config.models["${alias}"].name`, `config.models["${alias}"].thinking`]]
   ];
   for (const [name, mutate, expected] of missing) {
     it(`treats missing ${name} as a mismatch`, () => {
@@ -303,22 +303,25 @@ describe('compareReadback on unit inputs', () => {
     expect(paths(compareReadback(high.expectation, observe(effectiveOnly), { checkThinking: true }))).toEqual(['runtime.config.activeModel.thinking']);
   });
 
-  it('requires the model the plan names in every read-back and says which setting to change', () => {
+  it('requires the model the plan names, under its own name, in every read-back', () => {
     const large = buildSessionConfig({ mode: 'review', workspace, runDirectory: '/srv/runs/run-0004', maxTurns: 5, model: 'mistral-large-4-0' });
     expect(large.environment.VIBE_ACTIVE_MODEL).toBe('mistral-large-4-0');
     expect(plan.environment.VIBE_ACTIVE_MODEL).toBe(alias);
     for (const checkThinking of [false, true]) {
       const found = compareReadback(large.expectation, observe(cleanWire(large.expectation, 'high')), { checkThinking });
-      expect(paths(found)).toEqual(['runtime.config.activeModel.alias']);
+      expect(paths(found)).toEqual(['runtime.config.activeModel.alias', 'config.models["mistral-large-4-0"].name']);
       expect(found[0]).toMatchObject({ expected: 'mistral-large-4-0', actual: alias });
     }
+    const renamed = cleanWire(plan.expectation, 'off');
+    assign(renamed.effective as Json, ['config', 'models', alias, 'name'], 'mistral-large-4-0');
+    expect(compareReadback(plan.expectation, observe(renamed), { checkThinking: true })).toEqual([{ path: `config.models["${alias}"].name`, expected: alias, actual: 'mistral-large-4-0' }]);
     const fallenBack = cleanWire(plan.expectation, 'off');
     assign(fallenBack.effective as Json, ['config', 'active_model'], '');
     assign(fallenBack.runtime as Json, ['runtime', 'config', 'activeModel', 'alias'], 'mistral-large-4-0');
     assign(fallenBack.effective as Json, ['config', 'models', 'mistral-large-4-0', 'thinking'], 'off');
     const mismatches = compareReadback(plan.expectation, observe(fallenBack), { checkThinking: true });
     expect(paths(mismatches)).toEqual(['config.active_model', 'runtime.config.activeModel.alias']);
-    expect(modelNotSelectedMessage(mismatches[1]!)).toBe('Vibe did not select the configured model "mistral-medium-3.5"; it reports "mistral-large-4-0". Set vibe_model to a model this Vibe version offers, then restart the supervisor.');
+    expect(modelNotSelectedMessage(mismatches[1]!)).toBe('Vibe did not select the configured model "mistral-medium-3.5"; it reports "mistral-large-4-0". Vibe did not take the model entry the supervisor wrote.');
     expect(modelNotSelectedMessage({ path: 'runtime.config.activeModel.alias', expected: 'mistral-medium-3.5', actual: undefined })).toContain('it reports no active model.');
   });
 });
@@ -443,9 +446,16 @@ describe('compareReadback against the fake vibe-app-server', () => {
     const tools = sessionPlan.profile.document.tools;
     const denylist = sessionPlan.expectation.toolPolicies.edit?.denylist ?? [];
     await writeFile(sessionPlan.profile.file, stringify({ ...sessionPlan.profile.document, tools: Object.fromEntries(Object.keys(tools).map((tool) => [tool, { permission: 'ask', denylist }])) }));
-    await rm(path.join(sessionPlan.directories.vibeHome, 'config.toml'));
+    await writeFile(path.join(sessionPlan.directories.vibeHome, 'config.toml'), stringify({ models: parse(sessionPlan.privateConfig).models }));
     const { first } = await readBack({});
     expect(paths(first)).toEqual(['runtime.issues', 'config.tools.read_file.denylist', 'config.tools.write_file.denylist', 'config.tools.edit.denylist']);
+  });
+
+  it('fails on the built-in model when the private config carries no model entry', async () => {
+    await writeFile(path.join(sessionPlan.directories.vibeHome, 'config.toml'), stringify({ tools: parse(sessionPlan.privateConfig).tools }));
+    const { first } = await readBack({});
+    expect(paths(first)).toEqual(['config.active_model', 'runtime.config.activeModel.alias', `config.models["${alias}"].name`]);
+    expect(first[1]).toMatchObject({ expected: alias, actual: 'mistral-large-4-0' });
   });
 
   it('fails the model-catalog setting under its pre-3.1.5 name', async () => {
