@@ -135,10 +135,9 @@ describe('v2 conformance check against the scripted fake app-server', () => {
       expect(at(run, 'session_start.cwd_ok')).toBe(true);
       expect(at(run, 'readback.before_thinking.total')).toBe(0);
       expect(at(run, 'readback.after_thinking.total')).toBe(0);
-      const level = run.mode === 'review' ? 'high' : 'off';
-      expect(at(run, 'thinking.requested')).toBe(level);
-      expect(at(run, 'thinking.after')).toBe(level);
-      expect(at(run, 'thinking.effective_models_thinking')).toBe(level);
+      expect(at(run, 'thinking.requested')).toBe('high');
+      expect(at(run, 'thinking.after')).toBe('high');
+      expect(at(run, 'thinking.effective_models_thinking')).toBe('high');
       expect(at(run, 'observed.permission_ask_visible')).toBe(true);
       expect(((at(run, 'observed.settings') as Record<string, Json>)['experiments.enable'])?.actual).toBe(false);
       expect(at(run, 'shutdown.exited_on_eof')).toBe(true);
@@ -157,7 +156,7 @@ describe('v2 conformance check against the scripted fake app-server', () => {
     const frames = log.filter((entry) => entry.kind === 'frame').map((entry) => at(entry, 'frame.method'));
     expect(frames).toContain('session/start');
     expect(frames).toContain('config/model/write');
-    expect(log.filter((entry) => entry.kind === 'frame' && at(entry, 'frame.method') === 'config/model/write').map((entry) => at(entry, 'frame.params.reasoningEffort'))).toEqual(['high', 'off']);
+    expect(log.filter((entry) => entry.kind === 'frame' && at(entry, 'frame.method') === 'config/model/write').map((entry) => at(entry, 'frame.params.reasoningEffort'))).toEqual(['high', 'high']);
     expect(frames).not.toContain('turn/start');
     expect(log.filter((entry) => entry.kind === 'event' && entry.name === 'sessionStart').map((entry) => at(entry, 'agentConfig.systemPrompt'))).toEqual([workerRules('vibe', 'review'), workerRules('vibe', 'edit')]);
     expect(log.filter((entry) => entry.kind === 'start').map((entry) => entry.hasMistralApiKey)).toEqual([false, false]);
@@ -300,18 +299,18 @@ describe('v2 conformance check against the scripted fake app-server', () => {
     expect(at(result.report, 'gates.thinking-effect.setting_read_back')).toBe(true);
   }, 60_000);
 
-  it('requests and reads back thinking high for an edit when the selected configuration names it', async () => {
-    const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), { scenario: { name: 'edit-thinking-high' } });
+  it('requests and reads back thinking off for an edit when the selected configuration names it', async () => {
+    const fake = await makeLaunchableFakeVibe(path.join(scratch, 'fake'), { scenario: { name: 'edit-thinking-off' } });
     const config = path.join(scratch, 'config.toml');
-    await writeFile(config, `version = 1\nvibe_edit_thinking = "high"\n\n[paths]\napp_server = ${JSON.stringify(fake.appServer)}\nvibe_pin_manifest = ${JSON.stringify(fake.manifest)}\n`, { mode: 0o600 });
+    await writeFile(config, `version = 1\nvibe_edit_thinking = "off"\n\n[paths]\napp_server = ${JSON.stringify(fake.appServer)}\nvibe_pin_manifest = ${JSON.stringify(fake.manifest)}\n`, { mode: 0o600 });
     const result = await runCheck(['--config', config, '--mode', 'edit']);
 
     expect(result.code, result.stderr).toBe(0);
     const run = (result.report.runs as Json[])[0]!;
     expect(at(run, 'mode')).toBe('edit');
-    expect(at(run, 'thinking.requested')).toBe('high');
-    expect(at(run, 'thinking.after')).toBe('high');
-    expect(at(run, 'thinking.effective_models_thinking')).toBe('high');
+    expect(at(run, 'thinking.requested')).toBe('off');
+    expect(at(run, 'thinking.after')).toBe('off');
+    expect(at(run, 'thinking.effective_models_thinking')).toBe('off');
     expect(at(run, 'readback.after_thinking.total')).toBe(0);
     expect(at(result.report, 'gates.thinking-effect.setting_read_back')).toBe(true);
   }, 60_000);
@@ -322,8 +321,8 @@ describe('v2 conformance check against the scripted fake app-server', () => {
 
     expect(result.code, result.stderr).toBe(0);
     const run = (result.report.runs as Json[])[0]!;
-    expect(at(run, 'model')).toEqual({ requested: 'mistral-medium-3.5', before: 'mistral-medium-3.5', after: 'mistral-medium-3.5', name: 'mistral-medium-3.5' });
-    expect(at(result.report, 'gates.model-selection')).toEqual({ requested: 'mistral-medium-3.5', selected: true, provider_name: 'mistral-medium-3.5', account_access: 'needs-hosted-run' });
+    expect(at(run, 'model')).toEqual({ requested: 'zai-glm-5-3-flash-vibe-free', before: 'zai-glm-5-3-flash-vibe-free', after: 'zai-glm-5-3-flash-vibe-free', name: 'zai-glm-5-3-flash-vibe-free' });
+    expect(at(result.report, 'gates.model-selection')).toEqual({ requested: 'zai-glm-5-3-flash-vibe-free', selected: true, provider_name: 'zai-glm-5-3-flash-vibe-free', account_access: 'needs-hosted-run' });
   }, 60_000);
 
   it('fails when Vibe does not take the model entry and falls back to its built-in model', async () => {

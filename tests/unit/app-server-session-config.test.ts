@@ -46,7 +46,7 @@ describe('session agentConfig', () => {
     await writeSessionFiles(plan);
     const configPath = path.join(plan.directories.vibeHome, 'config.toml');
     const tools = Object.fromEntries(PROFILE_TOOLS.edit.map((tool) => [tool, { denylist: workspaceDenylist(workspace) }]));
-    expect(parse(await readFile(configPath, 'utf8'))).toEqual({ models: [{ name: 'mistral-medium-3.5', alias: 'mistral-medium-3.5', provider: 'mistral' }], tools });
+    expect(parse(await readFile(configPath, 'utf8'))).toEqual({ models: [{ name: 'zai-glm-5-3-flash-vibe-free', alias: 'zai-glm-5-3-flash-vibe-free', provider: 'mistral' }], tools });
     expect((await stat(configPath)).mode & 0o777).toBe(0o600);
     expect(plan.profile.document).not.toHaveProperty('safety');
     expect(plan.profile.document.tools.edit).toEqual({ permission: 'ask' });
@@ -210,7 +210,7 @@ describe('child process environment additions', () => {
       VIBE_BYPASS_TOOL_PERMISSIONS: 'false',
       VIBE_DEFAULT_AGENT: 'supervisor-review',
       VIBE_ENABLED_AGENTS: '["supervisor-review"]',
-      VIBE_ACTIVE_MODEL: 'mistral-medium-3.5'
+      VIBE_ACTIVE_MODEL: 'zai-glm-5-3-flash-vibe-free'
     });
     expect(buildSessionConfig({ mode: 'edit', workspace, runDirectory, maxTurns: 5, model: 'mistral-large-4-0' }).environment.VIBE_ACTIVE_MODEL).toBe('mistral-large-4-0');
   });
@@ -241,22 +241,22 @@ describe('session thinking', () => {
   const workspace = '/srv/work/space';
   const plan = (mode: 'review' | 'edit', reviewThinking?: 'off' | 'high', editThinking?: 'off' | 'high') => buildSessionConfig({ mode, workspace, runDirectory, maxTurns: 5, ...(reviewThinking === undefined ? {} : { reviewThinking }), ...(editThinking === undefined ? {} : { editThinking }) });
 
-  it('thinks high in a review by default, takes off when configured, and leaves an edit off unless the edit setting names high', () => {
+  it('thinks high in a review and an edit by default, and each takes off only from its own setting', () => {
     expect(plan('review').expectation.thinking).toBe('high');
     expect(plan('review', 'off').expectation.thinking).toBe('off');
     expect(plan('review', 'high').expectation.thinking).toBe('high');
     expect(plan('review', undefined, 'off').expectation.thinking).toBe('high');
-    expect(plan('edit').expectation.thinking).toBe('off');
-    expect(plan('edit', 'high').expectation.thinking).toBe('off');
-    expect(plan('edit', undefined, 'high').expectation.thinking).toBe('high');
+    expect(plan('edit').expectation.thinking).toBe('high');
+    expect(plan('edit', 'off').expectation.thinking).toBe('high');
+    expect(plan('edit', undefined, 'off').expectation.thinking).toBe('off');
     expect(plan('edit', 'high', 'off').expectation.thinking).toBe('off');
   });
 
   it('writes the plan level as a config/model/write that only sets the reasoning effort', () => {
     expect(buildThinkingWrite('session-1', plan('review'))).toEqual({ method: 'config/model/write', params: { sessionId: 'session-1', reasoningEffort: 'high' } });
     expect(buildThinkingWrite('session-1', plan('review', 'off'))).toEqual({ method: 'config/model/write', params: { sessionId: 'session-1', reasoningEffort: 'off' } });
-    expect(buildThinkingWrite('session-1', plan('edit', 'high'))).toEqual({ method: 'config/model/write', params: { sessionId: 'session-1', reasoningEffort: 'off' } });
-    expect(buildThinkingWrite('session-1', plan('edit', undefined, 'high'))).toEqual({ method: 'config/model/write', params: { sessionId: 'session-1', reasoningEffort: 'high' } });
+    expect(buildThinkingWrite('session-1', plan('edit', 'off'))).toEqual({ method: 'config/model/write', params: { sessionId: 'session-1', reasoningEffort: 'high' } });
+    expect(buildThinkingWrite('session-1', plan('edit', undefined, 'off'))).toEqual({ method: 'config/model/write', params: { sessionId: 'session-1', reasoningEffort: 'off' } });
     expect(() => buildThinkingWrite('', plan('review'))).toThrow(TypeError);
   });
 });

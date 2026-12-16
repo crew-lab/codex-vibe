@@ -159,7 +159,7 @@ describe('Vibe worker refresh at readiness', () => {
   it('re-pins and re-prepares after an update, then starts and warns about the refresh', async () => {
     const box = await vibeBox({ versions: ['3.1.5', '3.1.6'], initial: '3.1.5' });
     const manager = box.manager();
-    expect(await readiness(manager, box.workspace)).toMatchObject({ eligible: true, worker: { backend: 'app-server', version: '3.1.5', model: 'mistral-medium-3.5' } });
+    expect(await readiness(manager, box.workspace)).toMatchObject({ eligible: true, worker: { backend: 'app-server', version: '3.1.5', model: 'zai-glm-5-3-flash-vibe-free' } });
     await box.swap('3.1.6');
     const first = await readiness(manager, box.workspace);
     expect(first.eligible).toBe(false);

@@ -295,7 +295,7 @@ describe('app-server backend: clean runs', () => {
       VIBE_DISABLED_SKILLS: '["*"]',
       VIBE_ENABLE_PR_MONITORING: 'false',
       VIBE_INCLUDE_COMMIT_SIGNATURE: 'false',
-      VIBE_ACTIVE_MODEL: 'mistral-medium-3.5'
+      VIBE_ACTIVE_MODEL: 'zai-glm-5-3-flash-vibe-free'
     });
     expect(start.envNames).not.toContain('UNRELATED_SECRET_TOKEN');
     expect(start.envNames).toContain('VIBE_SUPERVISOR_CHILD');
@@ -317,27 +317,27 @@ describe('app-server backend: clean runs', () => {
     expect(session.initializedNotificationSeen).toBe(true);
   });
 
-  it('runs a review with thinking off when configured, an edit with thinking off by default, and reports the level it requested', async () => {
+  it('runs a review with thinking off when configured, an edit with thinking high by default, and reports the level it requested', async () => {
     const observed = (harness: Harness) => harness.states.flatMap((item) => item.update?.modelObservations ?? []);
     const offReview = new Harness('allowed-call', { config: { vibeReviewThinking: 'off' } });
     expect((await offReview.run()).state).toBe('completed');
     expect(offReview.frames('config/model/write').map((frame) => (frame.params as Json).reasoningEffort)).toEqual(['off']);
     expect(observed(offReview)).toEqual(expect.arrayContaining([expect.objectContaining({ thinking: 'off', requested_thinking: 'off' })]));
 
-    const edit = new Harness('edit-call', { mode: 'edit', config: { vibeReviewThinking: 'high' } });
-    expect((await edit.run()).state).toBe('completed');
-    expect(edit.frames('config/model/write').map((frame) => (frame.params as Json).reasoningEffort)).toEqual(['off']);
-    expect(observed(edit).length).toBeGreaterThan(0);
-    expect(observed(edit).every((observation) => observation.thinking === 'off' && observation.requested_thinking === 'off')).toBe(true);
-  });
-
-  it('runs an edit with thinking high when vibe_edit_thinking names it', async () => {
-    const observed = (harness: Harness) => harness.states.flatMap((item) => item.update?.modelObservations ?? []);
-    const edit = new Harness('edit-call', { mode: 'edit', config: { vibeEditThinking: 'high' } });
+    const edit = new Harness('edit-call', { mode: 'edit', config: { vibeReviewThinking: 'off' } });
     expect((await edit.run()).state).toBe('completed');
     expect(edit.frames('config/model/write').map((frame) => (frame.params as Json).reasoningEffort)).toEqual(['high']);
     expect(observed(edit).length).toBeGreaterThan(0);
     expect(observed(edit).every((observation) => observation.thinking === 'high' && observation.requested_thinking === 'high')).toBe(true);
+  });
+
+  it('runs an edit with thinking off when vibe_edit_thinking names it', async () => {
+    const observed = (harness: Harness) => harness.states.flatMap((item) => item.update?.modelObservations ?? []);
+    const edit = new Harness('edit-call', { mode: 'edit', config: { vibeEditThinking: 'off' } });
+    expect((await edit.run()).state).toBe('completed');
+    expect(edit.frames('config/model/write').map((frame) => (frame.params as Json).reasoningEffort)).toEqual(['off']);
+    expect(observed(edit).length).toBeGreaterThan(0);
+    expect(observed(edit).every((observation) => observation.thinking === 'off' && observation.requested_thinking === 'off')).toBe(true);
   });
 
   it('completes an edit with an approved search_replace and reports it as a write', async () => {
@@ -673,7 +673,7 @@ describe('app-server backend: outcomes', () => {
     const withError = (code: string) => ({ name: code, steps: [{ op: 'end', status: 'failed', error: { message: 'provider said no', code, details: null } }] });
     expect(errorOf(await new Harness(withError('invalid_api_key')).run()).code).toBe('VSUP_AUTH_REQUIRED');
     const refused = errorOf(await new Harness({ name: 'provider-refused', steps: [{ op: 'end', status: 'failed', error: { message: 'The model provider refused this request: This model is not available in your subscription tier.', code: 'invalid_api_key', details: null } }] }).run());
-    expect(refused).toMatchObject({ code: 'VSUP_BACKEND_ERROR', retryable: false, details: { reason: 'provider_refused', classification: 'configuration', model: 'mistral-medium-3.5', error_code: 'invalid_api_key', message: expect.stringContaining('subscription tier') } });
+    expect(refused).toMatchObject({ code: 'VSUP_BACKEND_ERROR', retryable: false, details: { reason: 'provider_refused', classification: 'configuration', model: 'zai-glm-5-3-flash-vibe-free', error_code: 'invalid_api_key', message: expect.stringContaining('subscription tier') } });
     expect(refused.message).toContain('vibe_model');
     expect(refused.remediation).toBe(REASON_REMEDIATION.provider_refused);
     expect(errorOf(await new Harness({ name: 'usage-limit', steps: [{ op: 'end', status: 'failed', error: { message: 'Payment required', code: 'usage_limit', details: { httpStatus: 402 } } }] }).run())).toMatchObject({ code: 'VSUP_BACKEND_ERROR', retryable: false, remediation: REASON_REMEDIATION.provider_usage_limit, details: { reason: 'provider_usage_limit', http_status: 402 } });
@@ -850,7 +850,7 @@ describe('app-server backend: startup failures', () => {
     ['bypassed tool permissions', { runtime: { bypassToolPermissions: true } }, 'runtime.bypassToolPermissions'],
     ['an MCP source', { runtime: { mcpSources: [{ name: 'x' }] } }, 'runtime.mcp.sources'],
     ['an extra tool', { runtime: { tools: ['read_file', 'write_file'] } }, 'runtime.tools'],
-    ['settings the environment did not apply', { effectiveFromEnv: false, defaultModel: 'mistral-medium-3.5' }, 'config.enable_subagents']
+    ['settings the environment did not apply', { effectiveFromEnv: false, defaultModel: 'zai-glm-5-3-flash-vibe-free' }, 'config.enable_subagents']
   ])('fails the run on %s', async (_label, patch, field) => {
     const harness = new Harness({ name: 'readback-variant', steps: [{ op: 'say', text: 'must never run' }], ...patch });
     const failure = await rejection(harness.start());
@@ -865,7 +865,7 @@ describe('app-server backend: startup failures', () => {
     const failure = await rejection(harness.start());
 
     expect(failure.details?.reason).toBe('readback_mismatch');
-    expect(failure.details?.fields).toEqual(expect.arrayContaining(['runtime.config.activeModel.thinking', 'config.models["mistral-medium-3.5"].thinking']));
+    expect(failure.details?.fields).toEqual(expect.arrayContaining(['runtime.config.activeModel.thinking', 'config.models["zai-glm-5-3-flash-vibe-free"].thinking']));
     expect(harness.frames('config/model/write')).toHaveLength(1);
     expect(harness.frames('turn/start')).toHaveLength(0);
     harness.expectCleanedUp();
@@ -876,11 +876,11 @@ describe('app-server backend: startup failures', () => {
     const terminal = await harness.run();
 
     expect(terminal.state).toBe('completed');
-    expect(harness.states.flatMap((item) => item.update?.modelObservations ?? []).at(-1)).toMatchObject({ alias: 'mistral-medium-3.5', requested_model: 'mistral-medium-3.5', requested_model_source: 'explicit-selection' });
+    expect(harness.states.flatMap((item) => item.update?.modelObservations ?? []).at(-1)).toMatchObject({ alias: 'zai-glm-5-3-flash-vibe-free', requested_model: 'zai-glm-5-3-flash-vibe-free', requested_model_source: 'explicit-selection' });
   });
 
   it('names another model when the configuration does', async () => {
-    const harness = new Harness({ name: 'configured-model', models: ['mistral-large-4-0', 'mistral-medium-3.5'], defaultModel: 'mistral-medium-3.5', steps: [{ op: 'say', text: 'done' }, { op: 'end' }] }, { config: { vibeModel: 'mistral-large-4-0' } });
+    const harness = new Harness({ name: 'configured-model', models: ['mistral-large-4-0', 'zai-glm-5-3-flash-vibe-free'], defaultModel: 'zai-glm-5-3-flash-vibe-free', steps: [{ op: 'say', text: 'done' }, { op: 'end' }] }, { config: { vibeModel: 'mistral-large-4-0' } });
     const terminal = await harness.run();
 
     expect(terminal.state).toBe('completed');
@@ -892,7 +892,7 @@ describe('app-server backend: startup failures', () => {
     const harness = new Harness({ name: 'model-entry-not-applied', models: ['mistral-large-4-0'], steps: [{ op: 'say', text: 'must never run' }] });
     const failure = await rejection(harness.start());
 
-    expect(failure).toMatchObject({ code: 'VSUP_BACKEND_ERROR', retryable: false, details: { reason: 'model_not_selected', classification: 'configuration', configured_model: 'mistral-medium-3.5', active_model: 'mistral-large-4-0' } });
+    expect(failure).toMatchObject({ code: 'VSUP_BACKEND_ERROR', retryable: false, details: { reason: 'model_not_selected', classification: 'configuration', configured_model: 'zai-glm-5-3-flash-vibe-free', active_model: 'mistral-large-4-0' } });
     expect(failure.message).toContain('Vibe did not take the model entry the supervisor wrote.');
     expect(failure.remediation).toBe(REASON_REMEDIATION.model_not_selected);
     expect(failure.details?.fields).toEqual(expect.arrayContaining(['runtime.config.activeModel.alias', 'config.active_model']));

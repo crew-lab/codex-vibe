@@ -76,7 +76,7 @@ async function failReview(context: Awaited<ReturnType<typeof box>>, error: Super
 
 const MODEL_OUTPUT = { source: "supervisor", type: "diagnostic", severity: "info", data: { reason: "model_output", text: "The model is producing output." } } as const;
 
-const refusal = () => supervisorError("VSUP_BACKEND_ERROR", "The model provider refused the request.", { reason: "provider_refused", model: "mistral-medium-3.5", message: `The model provider refused this request: not in your subscription tier. ${"x".repeat(1000)}` }, false, REASON_REMEDIATION.provider_refused);
+const refusal = () => supervisorError("VSUP_BACKEND_ERROR", "The model provider refused the request.", { reason: "provider_refused", model: "zai-glm-5-3-flash-vibe-free", message: `The model provider refused this request: not in your subscription tier. ${"x".repeat(1000)}` }, false, REASON_REMEDIATION.provider_refused);
 
 describe("a failed run whose task reached the worker", () => {
   it("says the grant is spent and a new attempt is a full rerun, without an authorize command when the error is not retryable", async () => {
@@ -350,7 +350,7 @@ describe("a provider refusal seen by an earlier run", () => {
     await failReview(context, refusal());
     const warned = await context.readiness();
     expect(warned.eligible).toBe(true);
-    expect(warned.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^provider_refused: .*mistral-medium-3\.5.*not in your subscription tier/)]));
+    expect(warned.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^provider_refused: .*zai-glm-5-3-flash-vibe-free.*not in your subscription tier/)]));
     expect(warned.warnings!.find((warning) => warning.startsWith("provider_refused"))!.length).toBeLessThan(700);
 
     await failReview(context, supervisorError("VSUP_BACKEND_ERROR", "Stream broke."));

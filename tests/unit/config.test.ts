@@ -257,7 +257,7 @@ describe("app-server keys", () => {
 
   it("takes vibe_edit_thinking as off or high only and leaves it unset when absent", () => {
     expect(validateConfig(appServer)).not.toHaveProperty("vibeEditThinking");
-    expect(bootBoundSettings(validateConfig(appServer)).vibe_edit_thinking).toBe("off");
+    expect(bootBoundSettings(validateConfig(appServer)).vibe_edit_thinking).toBe("high");
     expect(validateConfig({ ...appServer, vibe_edit_thinking: "off" })).toMatchObject({ vibeEditThinking: "off" });
     expect(validateConfig({ ...appServer, vibe_edit_thinking: "high" })).toMatchObject({ vibeEditThinking: "high" });
     for (const value of ["medium", "max", "HIGH", "", true, 1]) {
@@ -270,22 +270,22 @@ describe("app-server keys", () => {
     const off = validateConfig({ ...appServer, vibe_edit_thinking: "off" });
     const high = validateConfig({ ...appServer, vibe_edit_thinking: "high" });
     expect(configFingerprint(off)).not.toBe(configFingerprint(high));
-    expect(configFingerprint(high)).not.toBe(configFingerprint(unset));
+    expect(configFingerprint(off)).not.toBe(configFingerprint(unset));
     expect(bootBoundDrift(off, high)).toEqual(["vibe_edit_thinking"]);
-    expect(bootBoundDrift(unset, high)).toEqual(["vibe_edit_thinking"]);
-    expect(bootBoundDrift(unset, off)).toEqual([]);
+    expect(bootBoundDrift(unset, off)).toEqual(["vibe_edit_thinking"]);
+    expect(bootBoundDrift(unset, high)).toEqual([]);
   });
 
   it("takes vibe_model as a model alias, leaves it unset when absent and treats a change as a boot-bound policy change", () => {
     const unset = validateConfig(appServer);
     expect(unset).not.toHaveProperty("vibeModel");
-    expect(bootBoundSettings(unset).vibe_model).toBe("mistral-medium-3.5");
+    expect(bootBoundSettings(unset).vibe_model).toBe("zai-glm-5-3-flash-vibe-free");
     const large = validateConfig({ ...appServer, vibe_model: "mistral-large-4-0" });
     expect(large).toMatchObject({ vibeModel: "mistral-large-4-0" });
     expect(bootBoundSettings(large).vibe_model).toBe("mistral-large-4-0");
     expect(configFingerprint(large)).not.toBe(configFingerprint(unset));
     expect(bootBoundDrift(unset, large)).toEqual(["vibe_model"]);
-    expect(bootBoundDrift(unset, validateConfig({ ...appServer, vibe_model: "mistral-medium-3.5" }))).toEqual([]);
+    expect(bootBoundDrift(unset, validateConfig({ ...appServer, vibe_model: "zai-glm-5-3-flash-vibe-free" }))).toEqual([]);
     for (const value of ["", " leading", "-dash", "two words", "semi;colon", "x".repeat(101), 7, null]) {
       expect(() => validateConfig({ ...appServer, vibe_model: value }), String(value)).toThrow(/vibe_model/);
     }
@@ -344,8 +344,8 @@ describe("app-server keys", () => {
       [],
       ["vibe_review_thinking"],
       [],
-      ["vibe_edit_thinking"],
-      []
+      [],
+      ["vibe_edit_thinking"]
     ]);
     expect(bootBoundDrift(base, validateConfig(appServer))).toEqual([]);
   });

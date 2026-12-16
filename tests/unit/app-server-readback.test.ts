@@ -36,7 +36,7 @@ type Json = Record<string, unknown>;
 const root = path.resolve(import.meta.dirname, '..', '..');
 const fixture = path.join(root, 'tests', 'fixtures', 'fake-vibe-app-server.mjs');
 const workspace = '/srv/work/space';
-const alias = 'mistral-medium-3.5';
+const alias = 'zai-glm-5-3-flash-vibe-free';
 
 function assign(target: Json, segments: readonly string[], value: unknown): void {
   let cursor = target;
@@ -88,7 +88,7 @@ function observe(wire: { start: unknown; runtime: unknown; effective: unknown })
   };
 }
 
-const plan = buildSessionConfig({ mode: 'edit', workspace, runDirectory: '/srv/runs/run-0001', maxTurns: 5 });
+const plan = buildSessionConfig({ mode: 'edit', workspace, runDirectory: '/srv/runs/run-0001', maxTurns: 5, editThinking: 'off' });
 const paths = (mismatches: readonly ReadbackMismatch[]) => mismatches.map((item) => item.path);
 
 describe('compareReadback on unit inputs', () => {
@@ -147,7 +147,7 @@ describe('compareReadback on unit inputs', () => {
 
   it('expects every merged exclusion in the read-back denylist of each profile tool', () => {
     const excluded = ['*.tfvars', 'fixtures/private/**'];
-    const withExclusions = buildSessionConfig({ mode: 'edit', workspace, runDirectory: '/srv/runs/run-0003', maxTurns: 5, excludedGlobs: excluded });
+    const withExclusions = buildSessionConfig({ mode: 'edit', workspace, runDirectory: '/srv/runs/run-0003', maxTurns: 5, excludedGlobs: excluded, editThinking: 'off' });
     const clean = cleanWire(withExclusions.expectation, 'off');
     expect(compareReadback(withExclusions.expectation, observe(clean), { checkThinking: true })).toEqual([]);
     const withoutExclusions = cleanWire(plan.expectation, 'off');
@@ -321,8 +321,8 @@ describe('compareReadback on unit inputs', () => {
     assign(fallenBack.effective as Json, ['config', 'models', 'mistral-large-4-0', 'thinking'], 'off');
     const mismatches = compareReadback(plan.expectation, observe(fallenBack), { checkThinking: true });
     expect(paths(mismatches)).toEqual(['config.active_model', 'runtime.config.activeModel.alias']);
-    expect(modelNotSelectedMessage(mismatches[1]!)).toBe('Vibe did not select the configured model "mistral-medium-3.5"; it reports "mistral-large-4-0". Vibe did not take the model entry the supervisor wrote.');
-    expect(modelNotSelectedMessage({ path: 'runtime.config.activeModel.alias', expected: 'mistral-medium-3.5', actual: undefined })).toContain('it reports no active model.');
+    expect(modelNotSelectedMessage(mismatches[1]!)).toBe('Vibe did not select the configured model "zai-glm-5-3-flash-vibe-free"; it reports "mistral-large-4-0". Vibe did not take the model entry the supervisor wrote.');
+    expect(modelNotSelectedMessage({ path: 'runtime.config.activeModel.alias', expected: 'zai-glm-5-3-flash-vibe-free', actual: undefined })).toContain('it reports no active model.');
   });
 });
 
@@ -376,7 +376,7 @@ const clients: FixtureClient[] = [];
 beforeEach(async () => {
   temporary = await realpath(await mkdtemp(path.join(tmpdir(), 'readback-')));
   runDirectory = path.join(temporary, 'run');
-  sessionPlan = buildSessionConfig({ mode: 'edit', workspace, runDirectory, maxTurns: 7 });
+  sessionPlan = buildSessionConfig({ mode: 'edit', workspace, runDirectory, maxTurns: 7, editThinking: 'off' });
   await writeSessionFiles(sessionPlan);
 });
 afterEach(async () => {
@@ -465,7 +465,7 @@ describe('compareReadback against the fake vibe-app-server', () => {
   });
 
   it('reads back the excluded globs from the private config denylist', async () => {
-    sessionPlan = buildSessionConfig({ mode: 'edit', workspace, runDirectory, maxTurns: 7, excludedGlobs: ['*.tfvars'] });
+    sessionPlan = buildSessionConfig({ mode: 'edit', workspace, runDirectory, maxTurns: 7, excludedGlobs: ['*.tfvars'], editThinking: 'off' });
     await writeSessionFiles(sessionPlan);
     expect(sessionPlan.expectation.toolPolicies.edit?.denylist).toEqual(expect.arrayContaining(['/srv/work/space/*.tfvars', '/srv/work/space/**/*.tfvars']));
     const { first } = await readBack({});
