@@ -1,0 +1,59 @@
+name: Vibe canary
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  prepare-check:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: npm ci
+      - run: npm run build
+      - name: Create private scratch directories
+        run: |
+          base="$(cd "$RUNNER_TEMP" && pwd -P)/vibe-canary"
+          mkdir -m 700 "$base" "$base/supervisor" "$base/workspace"
+          echo "CANARY=$base" >> "$GITHUB_ENV"
+      - name: Install the newest Vibe
+        run: |
+          python3 -m venv "$CANARY/venv"
+          "$CANARY/venv/bin/python" -m pip install --disable-pip-version-check mistral-vibe
+          "$CANARY/venv/bin/python" -c "import importlib.metadata as m; print('mistral-vibe', m.version('mistral-vibe'))"
+      - name: Write the supervisor configuration
+        run: |
+          umask 077
+          cat > "$CANARY/supervisor/config.toml" <<EOF
+          version = 1
+          allowed_workspace_roots = ["$CANARY/workspace"]
+
+          [paths]
+          app_server = "$CANARY/venv/bin/vibe-app-server"
+          vibe_pin_manifest = "$CANARY/supervisor/vibe-pin.json"
+          EOF
+          chmod 600 "$CANARY/supervisor/config.toml"
+          cat "$CANARY/supervisor/config.toml"
+      - name: Pin the installed Vibe
+        run: node dist/cli.js pin-manifest --config "$CANARY/supervisor/config.toml"
+      - name: Run the no-inference preparation check
+        run: node dist/cli.js prepare check --config "$CANARY/supervisor/config.toml" | tee "$CANARY/prepare.json"
+      - name: Show the failing findings from the saved report
+        if: failure()
+        run: |
+          [ -n "${CANARY:-}" ] && [ -f "$CANARY/prepare.json" ] || exit 0
+          report="$(jq -r '.report_path // empty' "$CANARY/prepare.json" || true)"
+          [ -n "$report" ] && [ -f "$report" ] || exit 0
+          jq '{result, stage, network_observation, findings: [.findings[]? | select((.level // .severity) == "fail")]}' "$report"
