@@ -20,3 +20,9 @@ Resumed at handoff step 2 on `66e0f9f`, which adds the step 1 evidence to source
 - Setup wrote the Codex registration for the installed 2.2.3 candidate and created a rollback backup. The generated registration omitted the previous entry's Google-related environment forwarding.
 - Setup exited 1 because its built-in doctor check reported `VSUP_VIBE_VERSION_UNSUPPORTED` for the missing pin manifest. The diagnostic says first workspace readiness can write the pin on a fresh install and also identifies the `pin-manifest` command.
 - Stopped at setup's nonzero exit. The separate doctor command, restart, and readiness and review trials were not reached.
+
+## Pin and registration verification
+
+- `pin-manifest` passed for Vibe 3.2.4 and recorded 1,061 installed files. The installed package's RECORD SHA-256 was `34c23f13a843528ab8a5f929d3d566798c880e7ed3701cc8311009f390a97533`.
+- The installed 2.2.3 candidate's `doctor` exited 0. The installed Vibe matched the pin, all six allowed roots resolved, and the Codex registration matched the candidate executable and configuration with a 600-second tool timeout. Authentication is intentionally unverified by doctor.
+- Step 2 awaits the owner's Codex restart. Readiness and the stock review have not run.
