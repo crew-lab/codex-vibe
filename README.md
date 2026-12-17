@@ -14,7 +14,7 @@ The 2.2.0 archive (SHA-256 `6b0a120d…`, candidate `81df8140…`) passed releas
 
 ## Requirements
 
-- Node.js 20.19 or newer, npm, and Git. Release checks cover Node 20.19.0 and Node 24.21.0. Preparation remains specific to the actual server runtime.
+- Node.js 24.24.0 or newer, npm, and Git. Release checks run on Node 24.24.0; Node 20 is no longer supported. Preparation remains specific to the actual server runtime.
 - Mistral Vibe 3.2.4 or a newer stable release, driven through its `vibe-app-server`. The installed files must match a pin manifest you generate on the machine that runs Vibe. Older, malformed and prerelease versions are rejected:
 
   ```sh

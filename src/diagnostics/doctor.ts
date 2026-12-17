@@ -12,7 +12,7 @@ import { APP_VERSION } from '../version.js';
 import { hasEarlierPinRecords } from '../preparation/worker-refresh.js';
 import { PinCheckError, inspectInstall } from '../backends/app-server/pin.js';
 import { selectedVibeVersion } from '../backends/app-server/supported-vibe.js';
-import { nodeVersionAtLeast } from '../runtime/node-version.js';
+import { MINIMUM_NODE, nodeVersionAtLeast } from '../runtime/node-version.js';
 import { CODEX_TOOL_TIMEOUT_SECONDS, DEFAULT_SERVER_NAME, MAX_TOOL_WAIT_SECONDS, MIN_CODEX_TOOL_TIMEOUT_SECONDS, codexConfigFile, installationLaunch, readCodexServers, type CodexLaunch, type CodexScope } from '../cli/codex.js';
 
 export interface DoctorCheck { name: string; ok: boolean; status?: 'ok' | 'missing' | 'unverified' | 'warning'; version?: string; message: string; stderr_tail?: string }
@@ -21,8 +21,8 @@ export interface DoctorDependencies { backend?: SupervisorBackend; codex?: Codex
 export interface DoctorReport { ok: boolean; generatedAt: string; provenance: { backend: BackendKind; backend_experimental: boolean; antigravity_permission_layer?: 'enforced' | 'bypassed'; executable: string; application_entrypoint: string; runtime_module: string; app_version: string; vibe_version?: string; config_path: string; config_source: 'explicit' | 'environment' | 'default'; config_fingerprint: string; data_directory: string; storage_mode: 'selected-template' }; checks: DoctorCheck[] }
 
 export function nodeRuntimeCheck(version: string): DoctorCheck {
-  const ok = nodeVersionAtLeast(version, '20.19.0');
-  return { name: 'node', ok, version, message: ok ? 'Supported Node.js runtime (20.19.0 or newer).' : 'Node.js 20.19.0 or newer is required.' };
+  const ok = nodeVersionAtLeast(version, MINIMUM_NODE);
+  return { name: 'node', ok, version, message: ok ? `Supported Node.js runtime (${MINIMUM_NODE} or newer).` : `Node.js ${MINIMUM_NODE} or newer is required.` };
 }
 
 function searchPath(name: string): string | undefined {

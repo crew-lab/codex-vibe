@@ -1,3 +1,5 @@
+export const MINIMUM_NODE = '24.24.0';
+
 /** Compare a Node version against a minimum, including minor/patch boundaries. */
 export function nodeVersionAtLeast(version: string, minimum: string): boolean {
   const parse = (value: string, allowTwoPart: boolean): number[] | undefined => {
