@@ -1,6 +1,6 @@
 # Reference
 
-The supervisor uses MCP over stdio. Standard output carries protocol frames; diagnostics go to standard error. Tool schemas reject unknown fields, including `backend`, `allow_shell`, and `vibe_respond` fields. The server always registers exactly five tools. A start request is its own authorization: the supervisor issues and consumes a single-use grant for it at the start. `authorization_id` and `attempt_id` are optional and come as a pair from `task authorize` when a coordinator wants an explicit grant. See [behavior](functionality.md), [security](security.md), and [errors](errors.md).
+The supervisor uses MCP over stdio. Standard output carries protocol frames; diagnostics go to standard error. Tool schemas reject unknown fields, including `backend`, `allow_shell`, and `vibe_respond` fields. The server always registers exactly five tools. A start request is its own authorization: no grant is written for it, and the run record's `dispatch` identifiers are then made by the supervisor and name no stored grant. `authorization_id` and `attempt_id` are optional and come as a pair from `task authorize` when a coordinator wants an explicit grant. See [behavior](functionality.md), [security](security.md), and [errors](errors.md).
 
 ## Tools
 

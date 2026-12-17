@@ -8,6 +8,7 @@ import { contentDigest } from './workspace-snapshot.js';
 
 export const DISPATCH_BINDING_FIELDS = ['candidate', 'node_version', 'node_executable', 'platform', 'pin_manifest', 'policy', 'backend', 'operation', 'workspace', 'task', 'base_commit', 'review_content', 'context_files', 'output', 'acceptance_contract', 'prepared_inputs', 'allowed_write_paths', 'limits'] as const;
 export type DispatchBindingField = typeof DISPATCH_BINDING_FIELDS[number];
+const UNBOUND_WORKSPACE = 'The review workspace could not be read in full, so its content cannot be bound to the start: a file or directory is unreadable, or the workspace is too large. Nothing was started.';
 const SERVER_RUNTIME_BINDING_FIELDS: ReadonlySet<string> = new Set(['candidate', 'node_version', 'node_executable', 'platform', 'pin_manifest', 'policy', 'backend']);
 export interface DispatchBinding { requestSha256: string; fields: Record<DispatchBindingField, string> }
 
@@ -41,7 +42,7 @@ export async function dispatchBinding(input: DispatchBindingInput): Promise<Disp
   let reviewSnapshot: string | null = null;
   if (input.mode === 'review') {
     try { reviewSnapshot = await contentDigest(input.workspace); }
-    catch { throw Object.assign(new Error('The workspace cannot be bound to this dispatch.'), supervisorError('VSUP_AUTHORIZATION_INVALID', 'The workspace cannot be bound to this dispatch.')); }
+    catch { throw Object.assign(new Error(UNBOUND_WORKSPACE), supervisorError('VSUP_AUTHORIZATION_INVALID', UNBOUND_WORKSPACE)); }
   }
   const values: Record<DispatchBindingField, unknown> = {
     candidate: await candidateIdentity(),
