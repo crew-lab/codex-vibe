@@ -1,6 +1,6 @@
 # Dispatch authorization and one-shot stability
 
-The current implementation accepts stable Vibe at or above 3.2.4 and exposes five one-shot MCP tools. Each start requires a locally registered, single-use dispatch authorization and attempt. See [ADR 0010](adr/0010-dispatch-attempt-authorization.md). Continuation is deferred. The previous six-tool archive and its evidence remain historical; they do not qualify this changed source. Hosted inference remains paused.
+The current implementation accepts stable Vibe at or above 3.2.4 and exposes five one-shot MCP tools. Each start is its own single-use dispatch authorization and attempt; an explicit grant from `task authorize` is optional. See [ADR 0010](adr/0010-dispatch-attempt-authorization.md). Continuation is deferred. The previous six-tool archive and its evidence remain historical; they do not qualify this changed source. Hosted inference remains paused.
 
 # Patch acceptance and reporting
 
@@ -14,9 +14,9 @@ Supported assertions are `file_exists`, `file_absent`, `text_contains`, `text_no
 
 ## Choose checks that express the requirement
 
-Trace every required criterion to the user request, applicable repository rules or an explicit task constraint before authorization. Coordinator preferences stay advisory. Exact checks are appropriate for paths, required protocol strings and fixed content; use `required_validations` for behavior and semantics that permit equivalent code. The local trial requires named `node:test` cases and strict assertions, so its `test-framework` validation inspects the callbacks and assertion mode. Both the strict export of `node:assert` and `node:assert/strict` satisfy the assertion requirement. A passing `node --test` invocation can also execute top-level assertions, so it does not by itself prove named cases.
+Trace every required criterion to the user request, applicable repository rules or an explicit task constraint before the start. Coordinator preferences stay advisory. Exact checks are appropriate for paths, required protocol strings and fixed content; use `required_validations` for behavior and semantics that permit equivalent code. The local trial requires named `node:test` cases and strict assertions, so its `test-framework` validation inspects the callbacks and assertion mode. Both the strict export of `node:assert` and `node:assert/strict` satisfy the assertion requirement. A passing `node --test` invocation can also execute top-level assertions, so it does not by itself prove named cases.
 
-Preflight the selected validation command against the immutable baseline before hosted dispatch. A harness prerequisite failure is separate from worker correctness. Keep the frozen contract and rejected assessment when an unnecessary literal check is discovered after a run. Record a separate diagnostic against the intended requirement, with unchanged artifact hashes, the faulty check and negative controls; do not relabel the original contract PASS. Change future contracts before their grants are created.
+Preflight the selected validation command against the immutable baseline before hosted dispatch. A harness prerequisite failure is separate from worker correctness. Keep the frozen contract and rejected assessment when an unnecessary literal check is discovered after a run. Record a separate diagnostic against the intended requirement, with unchanged artifact hashes, the faulty check and negative controls; do not relabel the original contract PASS. Change future contracts before their runs start.
 
 Same-session corrections ([ADR 0009](adr/0009-vibe-3-supervised-corrections.md)) are not available: every run is one-shot and the catalogue has five tools. Records from the earlier correction experiment stay readable in state `awaiting_validation`; an assessment of one must name its `candidate_revision` and both hashes, and closing it after an accepted assessment of the latest revision marks it completed.
 
@@ -67,4 +67,4 @@ A structured check such as `{"id":"named-tests","kind":"node_test","path":"disco
 
 Frozen checks are rendered as per-file human requirements after the task and untrusted diagnostic data, alongside the exact JSON. Node test requirements include valid syntax and explicit exclusions for comment labels/top-level assertions. Callers do not rewrite task prose or weaken the contract to get a pass.
 
-`task authorize` returns a complete normalized `start_request` with the new grant identifiers; forward it unchanged and add only the fresh connection receipt.
+The start carries the complete request and the fresh connection receipt; the start request is its own authorization. When an explicit grant is used, `task authorize` returns a complete normalized `start_request` with the grant identifiers; forward it unchanged and add only the receipt.

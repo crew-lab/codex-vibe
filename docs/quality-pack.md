@@ -32,7 +32,7 @@ On a real review, compare the frozen request's `context_files` with the executed
    node scripts/quality-pack.mjs create "$ROOT/orders-quality"
    ```
 
-2. For each task, write the request and register it, then start it from Codex with the returned `start_request` as usual ([local operation](local-operation.md)):
+2. For each task, write the request, then start it from Codex with its `request` fields as usual ([local operation](local-operation.md)):
 
    ```bash
    node scripts/quality-pack.mjs request edit-shipping --cwd "$ROOT/orders-quality" > "$REQUESTS/edit-shipping.json"

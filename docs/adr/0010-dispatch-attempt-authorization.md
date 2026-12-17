@@ -27,3 +27,13 @@ Deterministic tests cover grant validation, expiry, binding mismatch, concurrent
 ## Node 24 administrative compatibility — 2026-10-27
 
 Node 24 is supported alongside the Node 20.19 floor. Exact runtime binding remains unchanged. Readiness reports the server's Node identity separately from the worker runtime. The administrative `task authorize --runtime-node` option explicitly executes authorization under that executable using the same CLI artifact and selected config. This permits a Node 24 parent CLI to authorize for a Node 20 server, and the reverse, without impersonating another runtime in a digest or transferring its preparation receipt. There is no automatic runtime search, shell invocation, grant retry, worker launch, or widening of dispatch permissions. Tests exercise both real runtimes, matching request digests and consumption, rejection of unmatched runtime grants, and refusal of reused attempts. A changed server runtime still requires its own preparation PASS.
+
+## A start request is its own authorization — 2026-12-17 (owner)
+
+A task that has been requested for the worker is authorized. `authorization_id` and `attempt_id` are optional on both start tools. Without them, at the point where an explicit grant is consumed (after admission, the receipt check, the base commit, prepared-input admission, the binding and the backend's admission check), the supervisor issues a grant for that same binding, with the owner reference `start request`, and consumes it at once. The checks `task authorize` makes run on that path too. A start with only one of the two ids is refused with `VSUP_INVALID_ARGUMENT` and consumes nothing.
+
+Why: the explicit step cost every delegation a private request file, a command and a turn, and its request file stopped the first native run on the worker.
+
+What stays: each run record keeps its `dispatch` identifiers and request digest, so records, exports and the retry-once key are unchanged; a refusal before the consume point carries `attempt_consumed: false` and creates no run; one run at a time, the allowlist, the readiness receipt, edit worktrees and no replay after a restart. `task authorize` stays for a coordinator or script that wants an explicit, request-bound, single-use grant; a start that passes its ids is checked and consumed as before. Readiness no longer returns a `task_authorize` command, and failed-run guidance says to start the same request again.
+
+What the owner gives up: the host's approval of each `task authorize` command was a per-start check. Any connected client can now start a run in an allowed root without it; the host's approval of the MCP tool call is the remaining per-start check ([security](../security.md#protocol-and-logs)).

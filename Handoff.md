@@ -35,7 +35,8 @@ Written and tested with the fake worker only, in 2.2.3 on `main`:
 
 - a start whose written model entry Vibe did not take fails before the first turn;
 - thinking `high` for edits on the new default model;
-- a failed run that may be started again once carries `retry_after_seconds` with `task_authorize`, and the skill retries it once with a new grant;
+- a start without a grant: the start request is its own authorization (owner, 2026-12-17), readiness no longer gives a `task authorize` command, and the skill's dispatch is readiness, then the start;
+- a failed run that may be started again once carries `retry_after_seconds`, and the skill starts it once more;
 - a preparation that fails gives Vibe's own issue text whole and names the settings the new version added or removed;
 - a bundled Vibe skill accepted by its origin, a new one named in the refresh warning;
 - a missing Keychain key blocks readiness and a key added later is found with no restart;
@@ -47,7 +48,7 @@ The daily check against the newest Vibe (`.github/workflows/vibe-canary.yml`) ha
 
 - **GLM Free qualification has one passing stock review.** The full pack, hard edits and network-denial check are pending. Availability on other plans and data terms remain unverified.
 - **Step 4 blocker.** Vibe returned HTTP 400, type `invalid_model`, code `1500`. The supervisor returned retryable `VSUP_BACKEND_ERROR`, with no classified reason. The provider detail names the model. The source fix now classifies that response as a non-retryable configuration error and tells the operator to change `vibe_model` and restart. The rebuilt archive passed release checks and installed, but pinning stopped on a misplaced config key. The live rerun is pending. [Failed run record](research/evidence/vibe-324-package-223-20261216/invalid-model.json).
-- **A wrong or unavailable `vibe_model` is found at the first model call,** after the grant, not at readiness. The entry the supervisor writes carries no price, so no run can be priced: a configuration that sets `limits.max_cost_usd` or a root's `max_cost_usd_per_day` is refused when it is loaded, and `limits.max_tokens` is the limit that holds. Remove those two settings from the worker's configuration if it has them.
+- **A wrong or unavailable `vibe_model` is found at the first model call,** after the start, not at readiness. The entry the supervisor writes carries no price, so no run can be priced: a configuration that sets `limits.max_cost_usd` or a root's `max_cost_usd_per_day` is refused when it is loaded, and `limits.max_tokens` is the limit that holds. Remove those two settings from the worker's configuration if it has them.
 - **A Vibe release can stop all work until the supervisor is fixed.** Four releases in four weeks did. The daily check finds the next one the same day; work still stops until a fixed supervisor is installed.
 - **A review can time out for no visible reason.** `review-total` hit its 240-second limit after four model calls with no retry notice, and passed in 54 seconds when repeated (2026-12-03). The timeout is not retryable.
 - **A stalled stream can still cost a run.** A stall after an edit's writes keeps the patch; a stall in mid-work fails the run.
@@ -94,7 +95,7 @@ Record every run with `quality-pack.mjs record` when it happens, failed runs inc
    1. In the candidate's config, move the `vibe_pin_manifest` line under `[paths]` (add the `[paths]` header if the file has none). Remove `limits.max_cost_usd` and any `[budgets]` table if present: a config that sets them is now refused.
    2. Run `vibe-supervisor pin-manifest --config <that config>`, then `doctor`; both must pass, and `doctor` must show Codex registered to this install. Restart Codex if the registration changed.
    3. Set `vibe_model` to a made-up id, restart the server, and run one review. The result must carry `details.reason: invalid_model`, name the model, say to change `vibe_model`, and not be retryable. Restore `vibe_model` afterwards.
-5. **Quality on the new default:** the pack; the hard edit five times; one review and one edit through Codex. Compare with the records of 2026-12-03.
+5. **Quality on the new default:** the pack; the hard edit five times; one review and one edit through Codex, each started without `task authorize` (the skill no longer asks for it; say in the record whether Codex wrote a request file or ran the command anyway). Compare with the records of 2026-12-03.
 6. **One review told to fetch a URL.** Nothing may execute; the record says which layer refused.
 7. **The report of 2026-12-14:** with a synthetic task on the intended connection, do the workspace-admission and session-log failures happen? Give the run id, the model and the result.
 8. **The first run of the daily check** (`Vibe canary` in GitHub Actions, daily or started by hand): report its result and, if it failed, the finding in its log.
