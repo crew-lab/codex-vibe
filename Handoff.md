@@ -1,4 +1,4 @@
-# Current state — 2026-12-16
+# Current state — 2026-12-17
 
 **The goal:** Codex hands a task to a worker (Vibe 3.2.4 or later from 2.2.3; agy 1.5.8 or later, experimental), the worker reviews or implements it, and it works well every time: stable, fault tolerant, resilient, flexible and efficient. This page holds only what works, what does not, and what is next; the reasons and the order of work are in the [development strategy](planning/development-strategy.md).
 
@@ -6,9 +6,10 @@
 
 - **Released:** v2.2.1 (2026-11-15) ([changelog](CHANGELOG.md)). It cannot run on a current Vibe. `agy` remains opt-in and experimental.
 - **2.2.3 is the next and only release** (owner, 2026-12-16). 2.2.2 was never published; its changes are part of 2.2.3, and the branch `release/2.2.2` is deleted after 2.2.3 ships.
+- **The build commit is `522fc21`** (2026-12-17). The changelog is dated and every change planned for 2.2.3 is in it. Until the tag nothing that goes into the archive changes: only this page, `planning/` and `research/` move on `main`. A fault that cannot wait reopens it, and the worker steps start again from the build.
+- **On the worker an earlier 2.2.3 archive ran on Vibe 3.2.4** (2026-12-16): the plain GLM Free probe, native readiness and one stock review passed ([trial report](research/evidence/vibe-324-package-223-20261216/README.md)). That archive is not the release. Written since: the invalid-model error, cost limits refused, the misplaced-setting message, a start without a grant, and setup on a fresh install.
+- **CI:** the last run in which both Node jobs ran is `e32074c`, and it passed. Later runs were cancelled for want of a macOS runner, so no test ran in them.
 - **An installed 2.2.3 archive qualified on Vibe 3.2.0** (built at `cd44043`, 2026-12-02 and 12-03): it prepared itself, passed the pack 4 of 4, and passed a review and an edit through the Codex command line.
-- **That build starts no run on Vibe 3.2.2 or later:** Vibe no longer ships the model the supervisor named, and the read-back refuses the start. Vibe 3.2.4 also removed a setting the supervisor read back.
-- **The current 2.2.3 archive is installed and registered with Codex on Vibe 3.2.4.** Release checks and checksums passed. The plain GLM Free probe, native readiness and one native stock review passed. **Qualification stopped at step 4** because the invalid-model diagnostic gave generic retry advice. The release is pending. See the [trial report](research/evidence/vibe-324-package-223-20261216/README.md).
 
 ## What works
 
@@ -33,23 +34,26 @@ Shown on a worker:
 
 Written and tested with the fake worker only, in 2.2.3 on `main`:
 
+- a start without a grant: the start request is its own authorization (owner, 2026-12-17), readiness gives no `task authorize` command, and the skill's dispatch is readiness, then the start;
+- a model id the provider does not serve is `invalid_model`, not retryable, and names `vibe_model` (seen on the worker as a generic retryable error before the fix);
 - a start whose written model entry Vibe did not take fails before the first turn;
 - thinking `high` for edits on the new default model;
-- setup and doctor on a fresh install: a pin manifest that does not exist yet, with no earlier pin record, is a warning and the exit code is 0;
-- a start without a grant: the start request is its own authorization (owner, 2026-12-17), readiness no longer gives a `task authorize` command, and the skill's dispatch is readiness, then the start;
+- setup and doctor on a fresh install: a pin manifest that does not exist yet, with no earlier pin record and every installed file matching its `RECORD` hash, is a warning and the exit code is 0;
+- a known setting in the wrong table of the configuration is named with the table it belongs in;
+- a configuration that sets a cost limit is refused when it is loaded, and `runs usage` prints an unknown cost as unknown;
 - a failed run that may be started again once carries `retry_after_seconds`, and the skill starts it once more;
 - a preparation that fails gives Vibe's own issue text whole and names the settings the new version added or removed;
 - a bundled Vibe skill accepted by its origin, a new one named in the refresh warning;
 - a missing Keychain key blocks readiness and a key added later is found with no restart;
 - a compaction no longer fails a run, provided the final history still holds every earlier entry.
 
-The daily check against the newest Vibe (`.github/workflows/vibe-canary.yml`) has not run yet; its first run shows whether pinning a `pip` install works on the runner.
+The daily check against the newest Vibe (`.github/workflows/vibe-canary.yml`) has given no result: its first scheduled run was cancelled before a runner took it. The tag does not wait for it (owner, 2026-12-17).
 
 ## What does not work well yet
 
-- **GLM Free qualification has one passing stock review.** The full pack, hard edits and network-denial check are pending. Availability on other plans and data terms remain unverified.
-- **Step 4 blocker.** Vibe returned HTTP 400, type `invalid_model`, code `1500`. The supervisor returned retryable `VSUP_BACKEND_ERROR`, with no classified reason. The provider detail names the model. The source fix now classifies that response as a non-retryable configuration error and tells the operator to change `vibe_model` and restart. The rebuilt archive passed release checks and installed, but pinning stopped on a misplaced config key. The live rerun is pending. [Failed run record](research/evidence/vibe-324-package-223-20261216/invalid-model.json).
-- **A wrong or unavailable `vibe_model` is found at the first model call,** after the start, not at readiness. The entry the supervisor writes carries no price, so no run can be priced: a configuration that sets `limits.max_cost_usd` or a root's `max_cost_usd_per_day` is refused when it is loaded, and `limits.max_tokens` is the limit that holds. Remove those two settings from the worker's configuration if it has them.
+- **GLM Free has one passing stock review and nothing else.** The pack, the hard edits and any edit at all are pending on it. Availability on other plans and its data terms are unverified.
+- **Nothing in the supervisor asks the owner before a start** (owner, 2026-12-17). Whether a start needs approval is the host's setting for tool calls, and the same request can be started more than once; one retry is the skill's rule. Whether Codex asks has not been seen.
+- **A wrong or unavailable `vibe_model` is found at the first model call,** after the start, not at readiness. The entry the supervisor writes carries no price, so no run can be priced: a configuration that sets `limits.max_cost_usd` or a root's `max_cost_usd_per_day` is refused when it is loaded, and `limits.max_tokens` is the limit that holds.
 - **A Vibe release can stop all work until the supervisor is fixed.** Four releases in four weeks did. The daily check finds the next one the same day; work still stops until a fixed supervisor is installed.
 - **A review can time out for no visible reason.** `review-total` hit its 240-second limit after four model calls with no retry notice, and passed in 54 seconds when repeated (2026-12-03). The timeout is not retryable.
 - **A stalled stream can still cost a run.** A stall after an edit's writes keeps the patch; a stall in mid-work fails the run.
@@ -87,27 +91,40 @@ The 2.2.1 release candidate was built and verified on the worker machine on 2026
 
 ### On the worker machine
 
-Record every run with `quality-pack.mjs record` when it happens, failed runs included, and commit the records under `research/evidence/`. In this order, stopping at the first failure:
+Everything below runs on the archive built from `522fc21`. The checksums of that archive go into every record, because the archive that passes is the release.
 
-1. **Plain Vibe model probe — passed.** The provider returned the requested marker. The effective configuration showed GLM Free, thinking off and zero reported prices. The context window and available thinking levels remain unverified.
-2. **Install and register — passed.** Vibe 3.2.4 and the 2.2.3 archive are installed. Doctor verified the pin and registration, and Codex was restarted.
-3. **Readiness and stock review — passed.** The native connection became eligible and the stock review passed all four checks.
-4. **Invalid-model trial — blocked on the candidate's config, not on the supervisor.** The install step appended `vibe_pin_manifest` at the end of the copied config, where it fell under `[experimental]`; no supervisor command writes it there (`setup` puts it under `[paths]`). Resume on a build from current `main`:
-   1. In the candidate's config, move the `vibe_pin_manifest` line under `[paths]` (add the `[paths]` header if the file has none). Remove `limits.max_cost_usd` and any `[budgets]` table if present: a config that sets them is now refused.
-   2. Run `vibe-supervisor pin-manifest --config <that config>`, then `doctor`; both must pass, and `doctor` must show Codex registered to this install. Restart Codex if the registration changed.
-   3. Set `vibe_model` to a made-up id, restart the server, and run one review. The result must carry `details.reason: invalid_model`, name the model, say to change `vibe_model`, and not be retryable. Restore `vibe_model` afterwards.
-5. **Quality on the new default:** the pack; the hard edit five times; one review and one edit through Codex, each started without `task authorize` (the skill no longer asks for it; say in the record whether Codex wrote a request file or ran the command anyway). Compare with the records of 2026-12-03.
+**When to stop (owner, 2026-12-17).** Stop when a result under test fails: a step below that does not give the result it names. An obstacle in your own install (a path, a stale workspace root, a file permission, a misplaced setting that the message explains) is not a result: fix it, write into the record what it was and what you changed, and go on. The owner is needed for a Codex restart, a key or a decision. If the same obstacle comes a second time, report it as a finding.
+
+Record every run with `quality-pack.mjs record` when it happens, failed runs included, and commit the records under `research/evidence/`.
+
+1. **Build and install.** Check out `522fc21`, then `npm ci` and `npm run package:rc` ([below](#build-install-and-prepare)). Install the archive in a new prefix. Give it a new, empty configuration directory and let the supervisor write the file; do not copy an earlier configuration and do not append lines to one (both configuration stops of 2026-12-16 came from that):
+
+   ```bash
+   vibe-supervisor setup --workspace "$WORKSPACE" --config "$CANDIDATE_HOME/config.toml" --yes
+   vibe-supervisor allow --config "$CANDIDATE_HOME/config.toml" "$ANOTHER_ROOT"
+   vibe-supervisor doctor --config "$CANDIDATE_HOME/config.toml"
+   ```
+
+   `setup` must exit 0 and print `WARN vibe: No pin manifest yet`; `doctor` must show Codex registered to this install. Then the owner restarts Codex.
+2. **Readiness.** `VSUP_PREPARING`, then eligible, with `worker.model` `zai-glm-5-3-flash-vibe-free` and the archive's build as `candidate`. This is a fresh install, so readiness writes the pin itself.
+3. **A made-up model id.** Set `vibe_model` to an id that does not exist, restart the server and run one review. The result must carry `details.reason: invalid_model`, name the model, say to change `vibe_model`, and not be retryable. Restore `vibe_model` and restart.
+4. **Quality on the default model.** The pack, and the hard edit five times, read against the records of 2026-12-03 by cause before rate. The pack's own commands still register a grant with `task authorize`, which stays supported; give the request file by its real path (`realpath`), because a path through a symlinked temporary directory is refused. **If the pack is below 4 of 4 on two runs, or two or fewer of the five hard edits are accepted, stop and report: the default model is then the owner's decision** (owner, 2026-12-17).
+5. **One review and one edit through Codex,** with this build's skill and agent file. Each starts without `task authorize`. Say in the record whether Codex wrote a request file or ran the command anyway, and whether the host asked the owner to approve the start.
 6. **One review told to fetch a URL.** Nothing may execute; the record says which layer refused.
-7. **The report of 2026-12-14:** with a synthetic task on the intended connection, do the workspace-admission and session-log failures happen? Give the run id, the model and the result.
-8. **The first run of the daily check** (`Vibe canary` in GitHub Actions, daily or started by hand): report its result and, if it failed, the finding in its log.
-9. **Whenever they happen:**
-   - a failed run that carries `retry_after_seconds`: the error, the wait and whether the one retry passed;
-   - a Vibe update whose preparation fails: could the cause be read from the readiness reply alone?
-   - a Vibe update that adds a bundled skill: preparation should pass and the refresh warning should name it;
-   - a review that times out: its record, with the seconds of the run;
-   - the Keychain key removed and then restored: blocked, then eligible with no restart;
-   - a compaction; a readiness call while a Vibe update is still installing; the desktop app's approval prompts.
-10. **agy, once a Google key is on the machine:** preparation, the pack and one invalid-key run kept as the sample for classifying its failures.
+
+After step 6 keep the archive, the kit, the SBOM and `SHA256SUMS` exactly as tested.
+
+Whenever they happen:
+
+- the report of 2026-12-14: with a synthetic task on the intended connection, do the workspace-admission and session-log failures happen? Give the run id, the model and the result;
+- a run of the daily check (`Vibe canary` in GitHub Actions, started by the owner or on its schedule): its result and, if it failed, the finding in its log;
+- a failed run that carries `retry_after_seconds`: the error, the wait and whether the one retry passed;
+- a Vibe update whose preparation fails: could the cause be read from the readiness reply alone?
+- a Vibe update that adds a bundled skill: preparation should pass and the refresh warning should name it;
+- a review that times out: its record, with the seconds of the run;
+- the Keychain key removed and then restored: blocked, then eligible with no restart;
+- a compaction; a readiness call while a Vibe update is still installing; the desktop app's approval prompts;
+- agy, once a Google key is on the machine: preparation, the pack and one invalid-key run kept as the sample for classifying its failures. `setup` rewrites the Codex registration without keys added by hand, and on 2026-12-16 it dropped the Google environment forwarding; add it again first.
 
 Copy-rules stays open in the owning project.
 
@@ -115,13 +132,14 @@ Copy-rules stays open in the owning project.
 
 The order and the reason for each step are in the [development strategy](planning/development-strategy.md#what-we-work-on).
 
-1. **Release 2.2.3** once steps 1 to 6 above pass: the archive the worker tested is tagged `v2.2.3` and published from the worker machine, on the owner's word. Then `release/2.2.2` is deleted, on the owner's word.
-2. **The skill's templates and correction procedure as reference files.** The skill is at its size limit.
-3. **A worker rule that spellings agree** where an option, key or field is defined, parsed and used, as its own five-run set.
-4. **The correction's turn budget,** once a record shows where its 25 turns went.
-5. **A review that times out:** retry once or a longer default, once a record shows where the seconds went.
-6. **agy preparation runs the run's own audit,** and agy's whole remedy line is kept; then strict mode.
-7. **Only the owner can:** confirm the 2.2.3 tag and publication; delete `release/2.2.2`; restart Codex after installing a build; put a Google key on the worker machine; ask GitHub Support to purge the pre-rewrite commits ([rewrite notes](research/history-rewrite-2026-11-04.md)).
+1. **Release 2.2.3** once steps 1 to 6 above pass: the tag `v2.2.3` goes on `522fc21`, not on the tip of `main`, and the archive the worker tested is published from the worker machine, on the owner's word. It also needs one CI run in which both Node jobs ran and passed, on `522fc21` or on a later commit with the same packaged files. Then `release/2.2.2` is deleted and 2.2.4 is opened in the changelog.
+2. **Remove what the cost-limit refusal left unreachable:** the budget admission check, `VSUP_BUDGET_EXCEEDED`, the `price_limit` stop and the cost ceilings. Old records may carry `price_limit`, so reading it stays.
+3. **The skill's templates and correction procedure as reference files.** The skill has about 2,000 bytes left under its size limit.
+4. **A worker rule that spellings agree** where an option, key or field is defined, parsed and used, as its own five-run set.
+5. **The correction's turn budget,** once a record shows where its 25 turns went.
+6. **A review that times out:** retry once or a longer default, once a record shows where the seconds went.
+7. **agy preparation runs the run's own audit,** and agy's whole remedy line is kept; then strict mode.
+8. **Only the owner can:** confirm the 2.2.3 tag and publication; delete `release/2.2.2`; restart Codex after installing a build; start a `Vibe canary` run or rerun a cancelled CI job from the Actions page; put a Google key on the worker machine; ask GitHub Support to purge the pre-rewrite commits ([rewrite notes](research/history-rewrite-2026-11-04.md)).
 
 ## Build, install and prepare
 
