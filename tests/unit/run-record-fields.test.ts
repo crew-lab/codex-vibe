@@ -191,7 +191,7 @@ describe("run manager records the 2.1 contract fields", () => {
     const config = {
       ...TEST_CONFIG,
       allowedWorkspaceRoots: [source, unrelated],
-      limits: { ...TEST_CONFIG.limits, maxTokens: 200000, maxCostUsd: 0.5 },
+      limits: { ...TEST_CONFIG.limits, maxTokens: 200000 },
       excludedGlobs: { [source]: ["*.tfvars", "dumps/*.sql", "*.tfvars"], [unrelated]: ["never.txt"] }
     };
     const manager = new RunManager(config, data, [backend]);
@@ -199,7 +199,7 @@ describe("run manager records the 2.1 contract fields", () => {
       const started = await authorizedReviewStart(manager, { task: "review", cwd: source, max_turns: 12 });
       await waitFor(async () => (await manager.status({ run_id: started.run_id })).state === "running");
       expect(backend.input?.exclusions).toEqual([{ root: source, globs: ["*.tfvars", "dumps/*.sql"] }]);
-      expect(backend.input?.limits).toMatchObject({ maxTurns: 12, maxTokens: 200000, maxCostUsd: 0.5, maxModelCalls: 17 });
+      expect(backend.input?.limits).toMatchObject({ maxTurns: 12, maxTokens: 200000, maxModelCalls: 17 });
       const pin = { vibeVersion: "2.26.1", manifestSha256: HASH, recordSha256: OTHER_HASH };
       await backend.callbacks?.onState("running", { pin });
       const approvals = { truncated: false, records: [
@@ -210,7 +210,7 @@ describe("run manager records the 2.1 contract fields", () => {
       await waitFor(async () => (await manager.status({ run_id: started.run_id })).state === "completed");
       const directory = join(data, "runs", started.run_id);
       const meta = JSON.parse(await readFile(join(directory, "meta.json"), "utf8")) as Record<string, unknown>;
-      expect(meta.limits).toEqual({ timeout_seconds: TEST_CONFIG.limits.reviewTimeoutSeconds, max_turns: 12, max_event_bytes: TEST_CONFIG.limits.maxEventBytes, max_transcript_bytes: TEST_CONFIG.limits.maxTranscriptBytes, max_artifact_bytes: TEST_CONFIG.limits.maxArtifactBytes, max_tokens: 200000, max_cost_usd: 0.5, max_model_calls: 17 });
+      expect(meta.limits).toEqual({ timeout_seconds: TEST_CONFIG.limits.reviewTimeoutSeconds, max_turns: 12, max_event_bytes: TEST_CONFIG.limits.maxEventBytes, max_transcript_bytes: TEST_CONFIG.limits.maxTranscriptBytes, max_artifact_bytes: TEST_CONFIG.limits.maxArtifactBytes, max_tokens: 200000, max_model_calls: 17 });
       expect(meta.excluded_globs).toEqual([{ root: source, globs: ["*.tfvars", "dumps/*.sql"] }]);
       expect(meta.pin).toEqual({ vibe_version: "2.26.1", manifest_sha256: HASH, record_sha256: OTHER_HASH });
       expect(meta.usage).toEqual({ tokens_used: 10, tool_calls: { executed: 1, denied_by_handler: 1, denied_by_policy: 0 } });

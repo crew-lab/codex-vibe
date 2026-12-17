@@ -1305,6 +1305,13 @@ describe('app-server backend: usage faults', () => {
     const tripped = await new Harness('stats-usage', { options: { budgets: { maxCost: 0.0001 } } }).run();
     expect(tripped.update?.result?.stopReason).toBe('price_limit');
   });
+
+  it('records an unknown cost, not zero, when Vibe reports a price of zero', async () => {
+    const zeroPriced = await new Harness('zero-priced-model').run();
+    expect(zeroPriced.state).toBe('completed');
+    expect(zeroPriced.update?.usage?.tokensUsed).toBe(15);
+    expect(zeroPriced.update?.usage?.cost).toBeUndefined();
+  });
 });
 
 describe('app-server backend: effect to callback binding', () => {

@@ -1,0 +1,8 @@
+{
+  "name": "zero-priced-model",
+  "baselineStats": { "inputPricePerMillion": 0, "outputPricePerMillion": 0, "cachedInputPricePerMillion": 0 },
+  "steps": [
+    { "op": "stats", "stats": { "modelCalls": 1, "sessionPromptTokens": 10, "sessionCompletionTokens": 5 } },
+    { "op": "say", "text": "Done." }
+  ]
+}

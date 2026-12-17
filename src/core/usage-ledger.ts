@@ -240,6 +240,7 @@ export interface DailyUsageRow {
   tokens: number;
   modelCalls: number;
   costUsd: number;
+  unknownCostRuns: number;
 }
 
 export interface DailyUsageSummary {
@@ -249,6 +250,7 @@ export interface DailyUsageSummary {
   totalTokens: number;
   totalModelCalls: number;
   totalCostUsd: number;
+  unknownCostRuns: number;
 }
 
 export interface DailyUsageReport {
@@ -263,7 +265,7 @@ export function aggregateDailyUsage(
   const since = options?.since ?? null;
   const filterRoot = options?.root ?? null;
 
-  const map = new Map<string, { date: string; root: string; runs: number; tokens: number; modelCalls: number; costUsd: number }>();
+  const map = new Map<string, DailyUsageRow>();
 
   for (const record of records) {
     const root = record.admittedRoot ?? record.sourceWorkspace;
@@ -277,7 +279,7 @@ export function aggregateDailyUsage(
     const key = `${date}\0${root}`;
     let entry = map.get(key);
     if (!entry) {
-      entry = { date, root, runs: 0, tokens: 0, modelCalls: 0, costUsd: 0 };
+      entry = { date, root, runs: 0, tokens: 0, modelCalls: 0, costUsd: 0, unknownCostRuns: 0 };
       map.set(key, entry);
     }
     entry.runs++;
@@ -288,6 +290,8 @@ export function aggregateDailyUsage(
     }
     if (record.usage?.cost?.amount !== undefined) {
       entry.costUsd += record.usage.cost.amount;
+    } else {
+      entry.unknownCostRuns++;
     }
   }
 
@@ -302,12 +306,14 @@ export function aggregateDailyUsage(
   let totalTokens = 0;
   let totalModelCalls = 0;
   let totalCostUsd = 0;
+  let unknownCostRuns = 0;
 
   for (const row of rows) {
     totalRuns += row.runs;
     totalTokens += row.tokens;
     totalModelCalls += row.modelCalls;
     totalCostUsd += row.costUsd;
+    unknownCostRuns += row.unknownCostRuns;
   }
 
   totalCostUsd = Math.round(totalCostUsd * 10000) / 10000;
@@ -320,7 +326,8 @@ export function aggregateDailyUsage(
       totalRuns,
       totalTokens,
       totalModelCalls,
-      totalCostUsd
+      totalCostUsd,
+      unknownCostRuns
     }
   };
 }

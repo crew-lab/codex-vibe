@@ -212,12 +212,15 @@ describe("app-server keys", () => {
     expect(() => validateConfig({ version: 1, paths: { vibe_pin_manifest: `/${"a".repeat(4096)}` } })).toThrow(/vibe_pin_manifest/);
   });
 
-  it("parses the optional token and cost budgets and enforces their bounds", () => {
+  it("parses the optional token budget, enforces its bounds and refuses a cost limit on every backend", () => {
     expect(validateConfig(appServer).limits).not.toHaveProperty("maxTokens");
     expect(validateConfig(appServer).limits).not.toHaveProperty("maxCostUsd");
-    expect(validateConfig({ ...appServer, limits: { max_tokens: 2_000_000, max_cost_usd: 2.5 } }).limits).toMatchObject({ maxTokens: 2_000_000, maxCostUsd: 2.5 });
+    expect(validateConfig({ ...appServer, limits: { max_tokens: 2_000_000 } }).limits).toMatchObject({ maxTokens: 2_000_000 });
     for (const value of [0, -1, 1.5, "10", 1_000_000_001]) expect(() => validateConfig({ ...appServer, limits: { max_tokens: value } }), String(value)).toThrow(/max_tokens/);
-    for (const value of [0, -0.01, "1", 1_000_001]) expect(() => validateConfig({ ...appServer, limits: { max_cost_usd: value } }), String(value)).toThrow(/max_cost_usd/);
+    const antigravity = { ...appServer, backend: "antigravity", experimental: { antigravity: true } };
+    for (const config of [appServer, antigravity]) {
+      expect(() => validateConfig({ ...config, limits: { max_cost_usd: 2.5 } })).toThrow("limits.max_cost_usd cannot be enforced");
+    }
   });
 
   it("accepts stable minimum versions without a release allowlist and rejects old or malformed selectors", () => {
@@ -296,9 +299,9 @@ describe("app-server keys", () => {
   it("loads the new keys from TOML and reports a missing manifest as a stable configuration error", async () => {
     const root = await mkdtemp(join(canonicalTmp, "vsup-config-")); roots.push(root);
     const manifest = join(root, "vibe-pin-manifest.json");
-    await writeFile(join(root, "config.toml"), `version = 1\n[limits]\nmax_tokens = 500000\nmax_cost_usd = 1.25\n[paths]\nvibe_pin_manifest = ${JSON.stringify(manifest)}\napp_server = "/opt/bin/vibe-app-server"\n`);
+    await writeFile(join(root, "config.toml"), `version = 1\n[limits]\nmax_tokens = 500000\n[paths]\nvibe_pin_manifest = ${JSON.stringify(manifest)}\napp_server = "/opt/bin/vibe-app-server"\n`);
     const config = await loadConfig({ env: { VIBE_SUPERVISOR_HOME: root } });
-    expect(config).toMatchObject({ limits: { maxTokens: 500000, maxCostUsd: 1.25 }, paths: { vibePinManifest: manifest, appServer: "/opt/bin/vibe-app-server" } });
+    expect(config).toMatchObject({ limits: { maxTokens: 500000 }, paths: { vibePinManifest: manifest, appServer: "/opt/bin/vibe-app-server" } });
     await writeFile(join(root, "config.toml"), "version = 1\n");
     await expect(loadConfig({ env: { VIBE_SUPERVISOR_HOME: root } })).rejects.toMatchObject({ supervisor: { code: "VSUP_CONFIG_INVALID", message: expect.stringContaining("vibe_pin_manifest") } });
   });
@@ -325,7 +328,7 @@ describe("app-server keys", () => {
       validateConfig({ ...appServer, paths: { ...appServer.paths, app_server: "/opt/bin/vibe-app-server" } }),
       validateConfig({ ...appServer, paths: { vibe_pin_manifest: "/data/other.json" } }),
       validateConfig({ ...appServer, limits: { max_tokens: 10 } }),
-      validateConfig({ ...appServer, limits: { max_cost_usd: 1 } }),
+      { ...base, limits: { ...base.limits, maxCostUsd: 1 } },
       validateConfig({ ...appServer, backend: "antigravity", experimental: { antigravity: true } }),
       validateConfig({ ...appServer, paths: { ...appServer.paths, antigravity: "/opt/bin/agy" } }),
       validateConfig({ ...appServer, vibe_version: minimumVibe }),
@@ -470,12 +473,11 @@ describe("excluded_globs", () => {
     expect(configFingerprint(first)).toBe(configFingerprint(second));
   });
 
-  it("loads budgets from TOML and enforces workspace root membership", async () => {
+  it("refuses a cost budget from TOML, naming the setting, and enforces workspace root membership", async () => {
     const root = await mkdtemp(join(canonicalTmp, "vsup-config-")); roots.push(root);
     const workspace = join(root, "workspace"); await mkdir(workspace);
     await writeFile(join(root, "config.toml"), `version = 1\nallowed_workspace_roots = [${JSON.stringify(workspace)}]\n${manifestToml}\n[budgets.${JSON.stringify(workspace)}]\nmax_cost_usd_per_day = 25.5\n`);
-    const loaded = await loadConfig({ env: { VIBE_SUPERVISOR_HOME: root } });
-    expect(loaded.budgets).toEqual({ [workspace]: { maxCostUsdPerDay: 25.5 } });
+    await expect(loadConfig({ env: { VIBE_SUPERVISOR_HOME: root } })).rejects.toMatchObject({ supervisor: { code: "VSUP_CONFIG_INVALID", message: expect.stringContaining("budgets.<root>.max_cost_usd_per_day cannot be enforced") } });
 
     // Rejection of unknown root in budgets
     await writeFile(join(root, "config.toml"), `version = 1\nallowed_workspace_roots = [${JSON.stringify(workspace)}]\n${manifestToml}\n[budgets."/unknown/root"]\nmax_cost_usd_per_day = 10\n`);
@@ -492,8 +494,8 @@ describe("excluded_globs", () => {
 
   it("changes configFingerprint when a budget changes and is not boot-bound", () => {
     const plain = validateConfig({ ...base, allowed_workspace_roots: [project] });
-    const withBudget = validateConfig({ ...base, allowed_workspace_roots: [project], budgets: { [project]: { max_cost_usd_per_day: 50 } } });
-    const withDifferentBudget = validateConfig({ ...base, allowed_workspace_roots: [project], budgets: { [project]: { max_cost_usd_per_day: 100 } } });
+    const withBudget = { ...plain, budgets: { [project]: { maxCostUsdPerDay: 50 } } };
+    const withDifferentBudget = { ...plain, budgets: { [project]: { maxCostUsdPerDay: 100 } } };
 
     expect(configFingerprint(withBudget)).not.toBe(configFingerprint(plain));
     expect(configFingerprint(withDifferentBudget)).not.toBe(configFingerprint(withBudget));

@@ -12,16 +12,11 @@ allowed_workspace_roots = []
 # [excluded_globs]
 # "~/src/project" = ["*.tfvars", "fixtures/private/**", "dumps/*.sql"]
 
-# Optional: daily spending ceilings per allowed root, rolling 24 hours.
-# Each key must equal an entry of allowed_workspace_roots as written.
-# [budgets."~/src/project"]
-# max_cost_usd_per_day = 50.0
-
 [limits]
 # Omitted limits keep their built-in defaults (docs/reference.md), which a copied
-# value would freeze. Optional budgets enforced by the supervisor from Vibe's usage statistics.
+# value would freeze. Optional token ceiling per run, enforced by the supervisor from Vibe's
+# usage statistics. Cost limits (max_cost_usd, budgets) are refused: no worker reports a price.
 # max_tokens = 2000000
-# max_cost_usd = 5.0
 
 [paths]
 # Required for app-server backend: the manifest written on the machine that runs Vibe by

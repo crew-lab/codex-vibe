@@ -223,7 +223,8 @@ describe('usage ledger and budget aggregation', () => {
       runs: 2,
       tokens: 2500,
       modelCalls: 5,
-      costUsd: 0.25
+      costUsd: 0.25,
+      unknownCostRuns: 0
     });
     expect(report.rows[1]).toEqual({
       date: '2026-10-17',
@@ -231,7 +232,8 @@ describe('usage ledger and budget aggregation', () => {
       runs: 1,
       tokens: 500,
       modelCalls: 1,
-      costUsd: 0.05
+      costUsd: 0.05,
+      unknownCostRuns: 0
     });
     expect(report.rows[2]).toEqual({
       date: '2026-10-16',
@@ -239,7 +241,8 @@ describe('usage ledger and budget aggregation', () => {
       runs: 1,
       tokens: 2000,
       modelCalls: 4,
-      costUsd: 0.2
+      costUsd: 0.2,
+      unknownCostRuns: 0
     });
 
     expect(report.summary).toEqual({
@@ -248,7 +251,8 @@ describe('usage ledger and budget aggregation', () => {
       totalRuns: 4,
       totalTokens: 5000,
       totalModelCalls: 10,
-      totalCostUsd: 0.5
+      totalCostUsd: 0.5,
+      unknownCostRuns: 0
     });
 
     // Test with --since filter
@@ -387,7 +391,8 @@ describe('usage ledger and budget aggregation', () => {
         runs: 1,
         tokens: 1250,
         model_calls: 3,
-        cost_usd: 0.125
+        cost_usd: 0.125,
+        unknown_cost_runs: 0
       });
       expect(lines[1]).toEqual({
         kind: 'summary',
@@ -396,61 +401,82 @@ describe('usage ledger and budget aggregation', () => {
         total_runs: 1,
         total_tokens: 1250,
         total_model_calls: 3,
-        total_cost_usd: 0.125
+        total_cost_usd: 0.125,
+        unknown_cost_runs: 0
       });
     } finally {
       process.stdout.write = originalWrite;
     }
   });
 
-  it('rejects new runs and reports readiness blocker when root daily budget is exceeded', async () => {
-    const dataDir = await makeDataDir('vsup-rm-budget-');
+  it('refuses a run on the default backend at readiness and start when a cost limit is configured', async () => {
     const workspace = await makeDataDir('vsup-work-');
-
-    // Write earlier run that consumed $5.00 within 24h
-    const priorRecord = makeRunRecord({
-      runId: '00000000-0000-4000-8000-000000000001',
-      admittedRoot: workspace,
-      sourceWorkspace: workspace,
-      createdAt: new Date().toISOString(),
-      usage: { cost: { amount: 5.0, currency: 'USD', authoritative: false } }
-    });
-    await saveRun(dataDir, priorRecord);
-
-    // Create config with daily budget of $4.00 for workspace
-    const config = validateConfig(
-      {
-        version: 1,
-        allowed_workspace_roots: [workspace],
-        budgets: {
-          [workspace]: { max_cost_usd_per_day: 4.0 }
-        },
-        paths: { vibe_pin_manifest: '/tmp/pin.json' }
-      },
+    const base = validateConfig(
+      { version: 1, allowed_workspace_roots: [workspace], paths: { vibe_pin_manifest: '/tmp/pin.json' } },
       undefined,
       { requirePinManifest: false }
     );
-
-    const manager = new RunManager(config, dataDir, [], undefined);
-    await manager.initialize();
-
-    // Verify readiness reports blocker
-    const status = await manager.readiness({ operation: 'review', workspace });
-    expect(status.eligible).toBe(false);
-    expect(status.blockers.some((b) => b.code === 'VSUP_BUDGET_EXCEEDED')).toBe(true);
-
-    // Verify start throws VSUP_BUDGET_EXCEEDED
-    await expect(
-      authorizedReviewStart(manager, { task: 'check security', cwd: workspace })
-    ).rejects.toMatchObject({
-      code: 'VSUP_BUDGET_EXCEEDED',
-      details: {
-        admitted_root: workspace,
-        current_cost_usd: 5.0,
-        max_cost_usd_per_day: 4.0
+    const variants = [
+      { config: { ...base, budgets: { [workspace]: { maxCostUsdPerDay: 4.0 } } }, setting: 'budgets.<root>.max_cost_usd_per_day', details: { reason: 'price_unavailable', admitted_root: workspace, max_cost_usd_per_day: 4.0 } },
+      { config: { ...base, limits: { ...base.limits, maxCostUsd: 0.5 } }, setting: 'limits.max_cost_usd', details: { reason: 'price_unavailable', ceiling_usd: 0.5 } }
+    ];
+    for (const variant of variants) {
+      const manager = new RunManager(variant.config, await makeDataDir('vsup-rm-cost-'), [], undefined);
+      await manager.initialize();
+      try {
+        const status = await manager.readiness({ operation: 'review', workspace });
+        expect(status.eligible).toBe(false);
+        const blocker = status.blockers.find((b) => b.code === 'VSUP_CONFIG_INVALID');
+        expect(blocker?.details).toMatchObject(variant.details);
+        expect(blocker?.message).toContain(variant.setting);
+        await expect(
+          authorizedReviewStart(manager, { task: 'check security', cwd: workspace })
+        ).rejects.toMatchObject({ code: 'VSUP_CONFIG_INVALID', details: variant.details });
+      } finally {
+        await manager.shutdown();
       }
-    });
+    }
+  });
 
-    await manager.shutdown();
+  it('prints a cost that no run reported as unknown, with the count of such runs', async () => {
+    const dataDir = await makeDataDir('vsup-usage-unknown-');
+    await saveRun(dataDir, makeRunRecord({
+      runId: '00000000-0000-4000-8000-000000000001',
+      admittedRoot: '/workspace/demo',
+      createdAt: '2026-10-17T10:00:00.000Z',
+      usage: { tokensUsed: 100, modelCalls: 1, cost: { amount: 0.5, currency: 'USD', authoritative: false } }
+    }));
+    await saveRun(dataDir, makeRunRecord({
+      runId: '00000000-0000-4000-8000-000000000002',
+      admittedRoot: '/workspace/demo',
+      createdAt: '2026-10-17T11:00:00.000Z',
+      usage: { tokensUsed: 200, modelCalls: 1 }
+    }));
+    await saveRun(dataDir, makeRunRecord({
+      runId: '00000000-0000-4000-8000-000000000003',
+      admittedRoot: '/workspace/other',
+      createdAt: '2026-10-17T12:00:00.000Z',
+      usage: { tokensUsed: 300, modelCalls: 1 }
+    }));
+    const configPath = path.join(dataDir, 'config.toml');
+    await writeFile(configPath, `version = 1\nallowed_workspace_roots = ["/workspace/demo"]\n[paths]\nvibe_pin_manifest = "/tmp/pin.json"\n`, { mode: 0o600 });
+
+    let output = '';
+    const originalWrite = process.stdout.write;
+    process.stdout.write = ((chunk: unknown) => {
+      output += String(chunk);
+      return true;
+    }) as typeof process.stdout.write;
+    try {
+      await runsUsage({ subcommand: 'usage', positional: ['usage'], configPath, services: { cleanup: async () => {} } });
+      expect(output).toContain('| 2026-10-17 | /workspace/demo | 2 | 300 | 2 | $0.50 + unknown for 1 run |');
+      expect(output).toContain('| 2026-10-17 | /workspace/other | 1 | 300 | 1 | unknown |');
+      expect(output).toContain('Total: 3 runs, 600 tokens, 3 model calls, $0.50 estimated USD + unknown cost for 2 runs.');
+      expect(output).not.toContain('$0.00');
+    } finally {
+      process.stdout.write = originalWrite;
+    }
+    const report = aggregateDailyUsage(await loadAllRunRecords(dataDir), { root: '/workspace/other' });
+    expect(report.summary).toMatchObject({ totalRuns: 1, totalCostUsd: 0, unknownCostRuns: 1 });
   });
 });

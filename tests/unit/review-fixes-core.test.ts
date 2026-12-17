@@ -9,7 +9,7 @@ import { validateConfig } from '../../src/config/validation.js';
 import { validateFindings } from '../../src/core/findings.js';
 import { RunManager } from '../../src/core/run-manager.js';
 import { runToWire } from '../../src/core/serialization.js';
-import { canonicalBudgets } from '../../src/core/usage-ledger.js';
+import { canonicalBudgets, checkBudgetAdmission } from '../../src/core/usage-ledger.js';
 import { runDoctor } from '../../src/diagnostics/doctor.js';
 import { patchContainsCredential, redactSecrets } from '../../src/security/redaction.js';
 
@@ -134,16 +134,15 @@ describe('budgets by canonical root (F5, F6, F7)', () => {
     const home = await privateDir(path.join(base, 'home'));
     const workspace = await privateDir(path.join(home, 'project'));
     const dataDir = await privateDir(path.join(base, 'data'));
-    await saveRun(dataDir, spentRecord(workspace, 5));
     const savedHome = process.env.HOME;
     process.env.HOME = home;
     try {
-      const config = validateConfig({ version: 1, allowed_workspace_roots: ['~/project'], budgets: { '~/project': { max_cost_usd_per_day: 4 } }, paths: pin }, home);
+      const config: SupervisorConfig = { ...validateConfig({ version: 1, allowed_workspace_roots: ['~/project'], paths: pin }, home), budgets: { '~/project': { maxCostUsdPerDay: 4 } } };
       const manager = new RunManager(config, dataDir);
       await manager.initialize();
       try {
         const blockers = await readinessBlockers(manager, workspace);
-        expect(blockers.find((blocker) => blocker.code === 'VSUP_BUDGET_EXCEEDED')?.details).toMatchObject({ admitted_root: workspace, current_cost_usd: 5 });
+        expect(blockers.find((blocker) => blocker.code === 'VSUP_CONFIG_INVALID')?.details).toMatchObject({ reason: 'price_unavailable', admitted_root: workspace, max_cost_usd_per_day: 4 });
         expect([...(await canonicalBudgets(config)).keys()]).toEqual([workspace]);
       } finally {
         await manager.shutdown();
@@ -167,7 +166,7 @@ describe('budgets by canonical root (F5, F6, F7)', () => {
     await expect(canonicalBudgets({ ...DEFAULT_CONFIG, budgets: { [path.join(aliased, 'gone')]: { maxCostUsdPerDay: 1 } } })).resolves.toEqual(new Map());
   });
 
-  it('rejects a USD budget with the antigravity backend at config and admission time', async () => {
+  it('rejects a USD budget with the antigravity backend at config and admission time, as on the default backend', async () => {
     const workspace = await privateTemp('vsup-agy-budget-');
     expect(() => validateConfig({
       version: 1, backend: 'antigravity', experimental: { antigravity: true },
@@ -181,7 +180,7 @@ describe('budgets by canonical root (F5, F6, F7)', () => {
     await manager.initialize();
     try {
       const blockers = await readinessBlockers(manager, workspace);
-      expect(blockers.find((blocker) => blocker.code === 'VSUP_BACKEND_ERROR')?.details).toMatchObject({ reason: 'price_unavailable', max_cost_usd_per_day: 3 });
+      expect(blockers.find((blocker) => blocker.code === 'VSUP_CONFIG_INVALID')?.details).toMatchObject({ reason: 'price_unavailable', max_cost_usd_per_day: 3 });
     } finally {
       await manager.shutdown();
     }
@@ -192,17 +191,9 @@ describe('budgets by canonical root (F5, F6, F7)', () => {
     const workspace = await privateTemp('vsup-budget-work-');
     const sessions = await privateDir(path.join(dataRoot, 'mcp-sessions'));
     const otherSession = await privateDir(path.join(sessions, 'session-other1'));
-    const currentSession = await privateDir(path.join(sessions, 'session-curr01'));
+    await privateDir(path.join(sessions, 'session-curr01'));
     await saveRun(otherSession, spentRecord(workspace, 5));
-    const config = validateConfig({ version: 1, allowed_workspace_roots: [workspace], budgets: { [workspace]: { max_cost_usd_per_day: 4 } }, paths: pin });
-    const manager = new RunManager(config, currentSession, [], undefined, { sessionId: 'session-curr01', usageDataDir: dataRoot });
-    await manager.initialize();
-    try {
-      const blockers = await readinessBlockers(manager, workspace);
-      expect(blockers.find((blocker) => blocker.code === 'VSUP_BUDGET_EXCEEDED')?.details).toMatchObject({ current_cost_usd: 5 });
-    } finally {
-      await manager.shutdown();
-    }
+    await expect(checkBudgetAdmission({ dataDir: dataRoot, admittedRoot: workspace, budget: { maxCostUsdPerDay: 4 } })).resolves.toMatchObject({ allowed: false, currentCostUsd: 5 });
   });
 });
 

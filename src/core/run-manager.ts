@@ -25,6 +25,7 @@ import { redactSecrets } from "../security/redaction.js";
 import { assertNotSupervisorChild } from "../security/environment.js";
 import { createDetachedWorktree, exportDirtySnapshot, GitOperationError, removeVerifiedWorktree, resolveBaseCommit, resolveGitRoot } from "../git/worktree.js";
 import { fixedPolicy, readCurrentPolicy } from "../config/policy.js";
+import { BUDGET_COST_SETTING, COST_LIMIT_SETTING, costLimitUnavailable } from "../config/cost-limits.js";
 import type { CurrentPolicy, PolicySource } from "../config/policy.js";
 import { ReadinessReceipts, receiptMismatch, receiptRejected } from "./readiness-receipt.js";
 import type { OpenedReceipt } from "./readiness-receipt.js";
@@ -557,27 +558,19 @@ export class RunManager {
     assertSimpleGlobRoot(source);
     await withDeadline(assertNoProjectVibeExtensions(source), deadline - Date.now(), "Project extension validation exceeded its preparation deadline.");
     const rootBudget = (await withDeadline(canonicalBudgets(policy.config), deadline - Date.now(), "Budget lookup exceeded its preparation deadline.")).get(admitted.root);
+    if (policy.config.limits.maxCostUsd !== undefined) {
+      throw codedError("VSUP_CONFIG_INVALID", costLimitUnavailable(COST_LIMIT_SETTING), { reason: "price_unavailable", ceiling_usd: policy.config.limits.maxCostUsd });
+    }
+    if (rootBudget?.maxCostUsdPerDay !== undefined) {
+      throw codedError("VSUP_CONFIG_INVALID", costLimitUnavailable(BUDGET_COST_SETTING), { reason: "price_unavailable", admitted_root: admitted.root, max_cost_usd_per_day: rootBudget.maxCostUsdPerDay });
+    }
     if ((policy.config.backend ?? this.activeBackendKind) === "antigravity") {
       await withDeadline(assertNoProjectAntigravityExtensions(source), deadline - Date.now(), "Project extension validation exceeded its preparation deadline.");
-      if (policy.config.limits.maxCostUsd !== undefined) {
-        throw codedError(
-          "VSUP_BACKEND_ERROR",
-          "Antigravity CLI does not report USD pricing in headless stream-json output, so max_cost_usd cannot be enforced.",
-          { reason: "price_unavailable", ceiling_usd: policy.config.limits.maxCostUsd }
-        );
-      }
       if (policy.config.limits.maxTokens !== undefined) {
         throw codedError(
           "VSUP_BACKEND_ERROR",
           "Antigravity CLI only reports token usage in the terminal result envelope after execution, so max_tokens cannot be enforced during execution.",
           { reason: "token_ceiling_unsupported", ceiling_tokens: policy.config.limits.maxTokens }
-        );
-      }
-      if (rootBudget?.maxCostUsdPerDay !== undefined) {
-        throw codedError(
-          "VSUP_BACKEND_ERROR",
-          "Antigravity CLI does not report USD pricing in headless stream-json output, so budgets.<root>.max_cost_usd_per_day cannot be enforced.",
-          { reason: "price_unavailable", admitted_root: admitted.root, max_cost_usd_per_day: rootBudget.maxCostUsdPerDay }
         );
       }
     }

@@ -7,6 +7,7 @@ import { MAX_TURNS_LIMIT } from "../mcp/schemas.js";
 import { MINIMUM_VIBE_VERSION, isSupportedVibeVersion } from "../backends/app-server/supported-vibe.js";
 import { SESSION_THINKING_LEVELS } from "../backends/app-server/thinking.js";
 import { VIBE_MODEL_ALIAS } from "../backends/app-server/model.js";
+import { BUDGET_COST_SETTING, COST_LIMIT_SETTING, costLimitUnavailable } from "./cost-limits.js";
 
 const pathString = z.string().min(1).max(4096);
 const rootString = pathString.refine((value) => path.isAbsolute(value) || value === "~" || value.startsWith("~/"), "must be an absolute path or start with ~/");
@@ -85,11 +86,12 @@ const baseSchema = z.object({
   if (value.experimental?.antigravity_skip_permissions === true && value.experimental.antigravity !== true) {
     context.addIssue({ code: "custom", path: ["experimental", "antigravity_skip_permissions"], message: "antigravity_skip_permissions applies only to the experimental Antigravity backend; set [experimental] antigravity = true as well, or remove it." });
   }
-  if (value.backend === "antigravity") {
-    for (const [root, budget] of Object.entries(value.budgets ?? {})) {
-      if (budget.max_cost_usd_per_day !== undefined) {
-        context.addIssue({ code: "custom", path: ["budgets", root, "max_cost_usd_per_day"], message: "cannot be enforced with backend = \"antigravity\", because Antigravity reports no USD cost; remove it or use the app-server backend." });
-      }
+  if (value.limits.max_cost_usd !== undefined) {
+    context.addIssue({ code: "custom", path: ["limits", "max_cost_usd"], message: costLimitUnavailable(COST_LIMIT_SETTING) });
+  }
+  for (const [root, budget] of Object.entries(value.budgets ?? {})) {
+    if (budget.max_cost_usd_per_day !== undefined) {
+      context.addIssue({ code: "custom", path: ["budgets", root, "max_cost_usd_per_day"], message: costLimitUnavailable(BUDGET_COST_SETTING) });
     }
   }
   for (const root of Object.keys(value.excluded_globs ?? {})) {

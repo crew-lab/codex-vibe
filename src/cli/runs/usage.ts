@@ -36,10 +36,16 @@ function renderHuman(report: DailyUsageReport): string {
   ];
   const rows = report.rows.map(
     (row) =>
-      `| ${row.date} | ${cell(row.root)} | ${row.runs} | ${row.tokens.toLocaleString('en-US')} | ${row.modelCalls} | $${row.costUsd.toFixed(2)} |`
+      `| ${row.date} | ${cell(row.root)} | ${row.runs} | ${row.tokens.toLocaleString('en-US')} | ${row.modelCalls} | ${costText(row.costUsd, row.runs, row.unknownCostRuns)} |`
   );
   const lines = [...header, ...rows, summaryLine(report.summary)];
   return `${lines.join('\n')}\n`;
+}
+
+function costText(costUsd: number, runs: number, unknownCostRuns: number): string {
+  if (unknownCostRuns === 0) return `$${costUsd.toFixed(2)}`;
+  if (unknownCostRuns === runs) return 'unknown';
+  return `$${costUsd.toFixed(2)} + unknown for ${unknownCostRuns} ${unknownCostRuns === 1 ? 'run' : 'runs'}`;
 }
 
 function summaryLine(summary: DailyUsageSummary): string {
@@ -47,7 +53,13 @@ function summaryLine(summary: DailyUsageSummary): string {
   if (summary.since) windowParts.push(`since ${summary.since}`);
   if (summary.root) windowParts.push(`root ${summary.root}`);
   const filterDesc = windowParts.length > 0 ? ` (${windowParts.join(', ')})` : '';
-  return `Total: ${summary.totalRuns} runs, ${summary.totalTokens.toLocaleString('en-US')} tokens, ${summary.totalModelCalls} model calls, $${summary.totalCostUsd.toFixed(2)} estimated USD${filterDesc}.`;
+  return `Total: ${summary.totalRuns} runs, ${summary.totalTokens.toLocaleString('en-US')} tokens, ${summary.totalModelCalls} model calls, ${summaryCost(summary)}${filterDesc}.`;
+}
+
+function summaryCost(summary: DailyUsageSummary): string {
+  if (summary.unknownCostRuns === 0) return `$${summary.totalCostUsd.toFixed(2)} estimated USD`;
+  if (summary.unknownCostRuns === summary.totalRuns) return 'unknown cost';
+  return `$${summary.totalCostUsd.toFixed(2)} estimated USD + unknown cost for ${summary.unknownCostRuns} ${summary.unknownCostRuns === 1 ? 'run' : 'runs'}`;
 }
 
 function renderJson(report: DailyUsageReport): string {
@@ -59,7 +71,8 @@ function renderJson(report: DailyUsageReport): string {
       runs: row.runs,
       tokens: row.tokens,
       model_calls: row.modelCalls,
-      cost_usd: row.costUsd
+      cost_usd: row.costUsd,
+      unknown_cost_runs: row.unknownCostRuns
     })
   );
   lines.push(
@@ -70,7 +83,8 @@ function renderJson(report: DailyUsageReport): string {
       total_runs: report.summary.totalRuns,
       total_tokens: report.summary.totalTokens,
       total_model_calls: report.summary.totalModelCalls,
-      total_cost_usd: report.summary.totalCostUsd
+      total_cost_usd: report.summary.totalCostUsd,
+      unknown_cost_runs: report.summary.unknownCostRuns
     })
   );
   return `${lines.join('\n')}\n`;
