@@ -35,7 +35,7 @@ class ScriptedBackend implements SupervisorBackend {
   async close() {}
 }
 
-type Status = Record<string, unknown> & { state: string; next_action: string; error?: SupervisorError; task_authorize?: { argv: string[] }; retry_after_seconds?: number };
+type Status = Record<string, unknown> & { state: string; next_action: string; error?: SupervisorError; retry_after_seconds?: number };
 type Readiness = Record<string, unknown> & { eligible: boolean; blockers: unknown[]; warnings?: string[] };
 
 async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, timeoutMs = 10_000): Promise<T> {
@@ -79,25 +79,26 @@ const MODEL_OUTPUT = { source: "supervisor", type: "diagnostic", severity: "info
 const refusal = () => supervisorError("VSUP_BACKEND_ERROR", "The model provider refused the request.", { reason: "provider_refused", model: "zai-glm-5-3-flash-vibe-free", message: `The model provider refused this request: not in your subscription tier. ${"x".repeat(1000)}` }, false, REASON_REMEDIATION.provider_refused);
 
 describe("a failed run whose task reached the worker", () => {
-  it("says the grant is spent and a new attempt is a full rerun, without an authorize command when the error is not retryable", async () => {
+  it("says a new attempt is a full rerun from the base, with no retry wait, when the error is not retryable", async () => {
     const context = await box();
     const status = await failReview(context, supervisorError("VSUP_BACKEND_ERROR", "No credit.", { reason: "provider_usage_limit" }, false, REASON_REMEDIATION.provider_usage_limit));
     expect(status.state).toBe("failed");
-    expect(status.next_action).toMatch(/grant is spent.*new task authorize and a full rerun from the base/);
+    expect(status.next_action).toMatch(/another attempt is a full rerun from the base, never a continuation/);
+    expect(status.next_action).not.toMatch(/task authorize|task_authorize|grant/);
     expect(status.next_action).toContain("error.retryable is false");
     expect(status.next_action).not.toContain("diff.patch");
-    expect(status.task_authorize).toBeUndefined();
+    expect(status).not.toHaveProperty("task_authorize");
     expect(status.error?.remediation).toBe(REASON_REMEDIATION.provider_usage_limit);
   });
 
-  it("attaches the authorize command when the error is retryable", async () => {
+  it("says to start the same request again after retry_after_seconds when the error is retryable", async () => {
     const context = await box();
     const status = await failReview(context, supervisorError("VSUP_BACKEND_ERROR", "Sign-in unavailable.", { reason: "credential_unavailable" }, true, REASON_REMEDIATION.credential_unavailable));
-    expect(status.next_action).toMatch(/grant is spent.*error\.retryable is true.*task_authorize/);
-    expect(status.task_authorize?.argv.slice(-2)).toEqual(["--config", context.configPath]);
+    expect(status.next_action).toMatch(/error\.retryable is true.*wait \d+ seconds \(retry_after_seconds\), then start the same request once more/);
+    expect(status).not.toHaveProperty("task_authorize");
     const full = await context.manager.result({ run_id: String(status.run_id), detail: "full" }) as Status;
     expect(full.next_action).toBe(status.next_action);
-    expect(full.task_authorize?.argv.at(-1)).toBe(context.configPath);
+    expect(full).not.toHaveProperty("task_authorize");
   });
 
   it("points an edit at the preserved diff.patch when the worker changed files", async () => {
@@ -108,7 +109,7 @@ describe("a failed run whose task reached the worker", () => {
     await callbacks.onState("failed", { error: supervisorError("VSUP_BACKEND_ERROR", "Stream broke.") });
     const status = await context.settled(started.run_id);
     expect(status.state).toBe("failed");
-    expect(status.next_action).toMatch(/grant is spent.*changed files are preserved in diff\.patch: inspect and report them, and do not start this task again by yourself/);
+    expect(status.next_action).toMatch(/full rerun from the base.*changed files are preserved in diff\.patch: inspect and report them, and do not start this task again by yourself/);
     expect(status.retry_after_seconds).toBeUndefined();
   });
 
@@ -134,7 +135,7 @@ describe("a failed run whose task reached the worker", () => {
     await restarted.initialize();
     const status = await restarted.status({ run_id: started.run_id }) as Status;
     expect(status).toMatchObject({ state: "failed", error: { code: "VSUP_BACKEND_CRASHED" } });
-    expect(status.next_action).not.toMatch(/reached the worker|grant is spent/);
+    expect(status.next_action).not.toMatch(/reached the worker/);
     expect(status.retry_after_seconds).toBeUndefined();
   });
 });
@@ -144,8 +145,8 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     const context = await box();
     const status = await failReview(context, supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", { error_code: "incomplete_stream" }, true));
     expect(status.retry_after_seconds).toBe(60);
-    expect(status.task_authorize?.argv.at(-1)).toBe(context.configPath);
-    expect(status.next_action).toMatch(/a review writes nothing, so wait 60 seconds \(retry_after_seconds\).*once more.*start it once; if that attempt fails as well, report it/);
+    expect(status).not.toHaveProperty("task_authorize");
+    expect(status.next_action).toMatch(/a review writes nothing, so wait 60 seconds \(retry_after_seconds\), then start the same request once more; if that attempt fails as well, report it/);
     const compact = await context.manager.result({ run_id: String(status.run_id) }) as Status;
     expect(compact.retry_after_seconds).toBe(60);
     const full = await context.manager.result({ run_id: String(status.run_id), detail: "full" }) as Status;
@@ -165,7 +166,7 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     expect(status.retry_after_seconds).toBe(300);
   });
 
-  it("is given once per request: the retried start that fails again is reported, with no wait and no authorize command", async () => {
+  it("is given once per request: the retried start that fails again is reported, with no wait", async () => {
     const context = await box();
     const broken = () => supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", { error_code: "incomplete_stream" }, true);
     const first = await failReview(context, broken());
@@ -174,7 +175,6 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     await context.manager.close({ run_id: String(first.run_id) });
     const second = await failReview(context, broken());
     expect(second.retry_after_seconds).toBeUndefined();
-    expect(second.task_authorize).toBeUndefined();
     expect(second.next_action).toMatch(/already failed once on this server and was allowed its one retry, so report this failure/);
     const result = await context.manager.result({ run_id: String(second.run_id) }) as Status;
     expect(result.retry_after_seconds).toBeUndefined();
@@ -219,7 +219,6 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     await callbacks.onState("failed", { error: supervisorError("VSUP_BACKEND_ERROR", "Stream broke.", undefined, true) });
     const status = await context.settled(started.run_id);
     expect(status.retry_after_seconds).toBeUndefined();
-    expect(status.task_authorize).toBeUndefined();
     expect(status.next_action).toMatch(/inspect and report them, and do not start this task again by yourself/);
     expect(status.next_action).not.toContain("retry_after_seconds");
   });
@@ -249,20 +248,21 @@ describe("one automatic retry signalled by retry_after_seconds", () => {
     const started = await authorizedReviewStart(context.manager, { task: "Review a.txt.", cwd: context.workspace, wait_seconds: 5 }) as Status & { run_id: string };
     expect(started.state).toBe("failed");
     expect(started.retry_after_seconds).toBe(60);
-    expect(started.task_authorize?.argv.at(-1)).toBe(context.configPath);
+    expect(started).not.toHaveProperty("task_authorize");
     const status = await context.settled(started.run_id);
     expect(status.retry_after_seconds).toBe(60);
-    expect(status.next_action).toMatch(/never sent to the worker.*wait 60 seconds \(retry_after_seconds\).*once more.*start it with the new authorization_id and attempt_id once/);
+    expect(status.next_action).toMatch(/never sent to the worker.*wait 60 seconds \(retry_after_seconds\), then start the same request once more; if that attempt fails as well, report it/);
+    expect(status.next_action).not.toMatch(/authorization_id|grant|authorize/);
   });
 
-  it("is withheld from a never-sent launch with a non-retryable error, which still offers the authorize command", async () => {
+  it("is withheld from a never-sent launch with a non-retryable error, which says to fix the cause and start again", async () => {
     const context = await box();
     context.backend.startError = supervisorError("VSUP_BACKEND_ERROR", "Vibe did not select the configured model.", { reason: "model_not_selected" }, false, REASON_REMEDIATION.model_not_selected);
     const started = await authorizedReviewStart(context.manager, { task: "Review a.txt.", cwd: context.workspace });
     const status = await context.settled(started.run_id);
     expect(status.retry_after_seconds).toBeUndefined();
-    expect(status.task_authorize?.argv.at(-1)).toBe(context.configPath);
-    expect(status.next_action).toMatch(/fix its cause, then authorize the same request again/);
+    expect(status).not.toHaveProperty("task_authorize");
+    expect(status.next_action).toMatch(/fix its cause, then start the same request again/);
   });
 });
 

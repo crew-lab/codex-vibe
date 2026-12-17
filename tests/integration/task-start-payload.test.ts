@@ -15,7 +15,7 @@ const cli = path.join(process.env.VIBE_SUPERVISOR_TEST_DIST ?? path.join(repo, '
 const scratch: string[] = [];
 const clients: Client[] = [];
 
-type Readiness = { eligible: boolean; readiness_receipt: string; task_authorize: { argv: string[] } };
+type Readiness = { eligible: boolean; readiness_receipt: string };
 type Grant = { authorization_id: string; attempt_id: string; start_request: Record<string, unknown> };
 
 afterEach(async () => {
@@ -45,12 +45,11 @@ async function fixture() {
     return { isError: response.isError === true, body: JSON.parse(content.find((part) => part.type === 'text')?.text ?? '{}') as Record<string, unknown> };
   };
   const ready = async () => (await call('vibe_status', { workspace, operation: 'edit', base_ref: base })).body as unknown as Readiness;
-  const authorize = async (readiness: Readiness, request: Record<string, unknown>) => {
+  const authorize = async (request: Record<string, unknown>) => {
     const file = path.join(root, 'request.json');
     await writeFile(file, JSON.stringify({ operation: 'edit', request }), { mode: 0o644 });
-    const filled = readiness.task_authorize.argv.map((word) => word === '<private-request-file>' ? file : word === '<owner-reference>' ? 'deterministic-payload-test' : word);
-    const [command, ...args] = filled;
-    return JSON.parse((await exec(command!, args)).stdout) as Grant;
+    const args = [cli, 'task', 'authorize', '--request', file, '--owner-reference', 'deterministic-payload-test', '--expires-at', new Date(Date.now() + 30 * 60_000).toISOString(), '--config', config];
+    return JSON.parse((await exec(process.execPath, args)).stdout) as Grant;
   };
   return { workspace, base, call, ready, authorize };
 }
@@ -63,7 +62,7 @@ describe('canonical task authorize start payload', () => {
       checks: [{ id: 'framework', kind: 'node_test', path: 'a.test.mjs', min_cases: 3 }], required_validations: ['behavior']
     };
     const request = { cwd: box.workspace, base_ref: box.base, task: 'fix it', acceptance_contract: contract, allowed_write_paths: ['a.js', 'a.test.mjs'], max_turns: 9, timeout_seconds: 60, wait_seconds: 1 };
-    const grant = await box.authorize(readiness, request);
+    const grant = await box.authorize(request);
     expect(grant.start_request).toEqual({ ...request, authorization_id: grant.authorization_id, attempt_id: grant.attempt_id });
     const differentContract = { ...contract, checks: [{ ...contract.checks[0], min_cases: 4 }] };
     const refusedContract = await box.call('vibe_edit_start', { ...grant.start_request, acceptance_contract: differentContract, readiness_receipt: readiness.readiness_receipt });
@@ -80,11 +79,11 @@ describe('canonical task authorize start payload', () => {
   }, 60_000);
 
   it('refuses stale readiness transport data and invalid wait values before returning a start payload', async () => {
-    const box = await fixture(); const readiness = await box.ready();
+    const box = await fixture(); expect((await box.ready()).eligible).toBe(true);
     const request = { cwd: box.workspace, base_ref: box.base, task: 'fix it' };
-    await expect(box.authorize(readiness, { ...request, readiness_receipt: 'stale-transport-data' })).rejects.toThrow();
-    await expect(box.authorize(readiness, { ...request, wait_seconds: 'invalid-wait' })).rejects.toThrow();
-    const grant = await box.authorize(readiness, request);
+    await expect(box.authorize({ ...request, readiness_receipt: 'stale-transport-data' })).rejects.toThrow();
+    await expect(box.authorize({ ...request, wait_seconds: 'invalid-wait' })).rejects.toThrow();
+    const grant = await box.authorize(request);
     expect(grant.start_request).toEqual({ ...request, wait_seconds: 0, authorization_id: grant.authorization_id, attempt_id: grant.attempt_id });
     expect(grant.start_request).not.toHaveProperty('readiness_receipt');
   }, 60_000);

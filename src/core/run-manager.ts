@@ -46,8 +46,7 @@ import { acquireOwnerLock, isOwnerLockContention } from "./owner-lock.js";
 import type { OwnerLock } from "./owner-lock.js";
 import { DispatchGrants, registrationStorageError } from "./dispatch-grants.js";
 import { bindingMismatchError, dispatchBinding, type DispatchBinding } from "./dispatch-binding.js";
-import { candidateEntrypoint, taskAuthorizeCommand } from "./dispatch-command.js";
-import { candidateIdentity, type NewBundledSkills, type PreparationFacts, type PreparationStatus, type SettingsChange } from "../preparation/evidence.js";
+import { candidateIdentity, packageRoot, type NewBundledSkills, type PreparationFacts, type PreparationStatus, type SettingsChange } from "../preparation/evidence.js";
 import { inspectPreparationLock } from "../preparation/lock.js";
 import { agyBinaryChangedWithoutVersion, decideRefresh, defaultWorkerRefreshDependencies, hasEarlierPinRecords, installIdentity, isUnsettledReadinessPinReason, pinFileLists, refreshHold, refreshSummary, refreshWarning, runWorkerRefresh, settingsChangeNote, workerDisplayName, workerUnreadableAfterRunWarning, workerUpdatedDuringRunWarning, type RefreshAction, type RefreshHold, type RefreshOutcome, type RefreshStage, type WorkerRefreshDependencies } from "../preparation/worker-refresh.js";
 import { verifyTaskInputs, taskInputManifestSchema, type TaskInputManifest } from "../preparation/task-inputs.js";
@@ -205,8 +204,7 @@ interface ReadinessEvaluation {
 type ReadinessWait = "refresh" | "lock" | "install";
 
 type StartOptions = {
-  authorizationId: string;
-  attemptId: string;
+  grant?: { authorizationId: string; attemptId: string };
   maxTurns: number;
   timeoutSeconds: number;
   contextFiles?: string[];
@@ -321,7 +319,7 @@ export class RunManager {
   async reviewStart(value: ReviewStartToolInput, wait?: WaitOptions): Promise<StartResult> {
     const input = parseInput(reviewStartSchema, value);
     const started = await this.start("review", input.task, input.cwd, {
-      authorizationId: input.authorization_id, attemptId: input.attempt_id,
+      ...explicitGrant(input),
       maxTurns: input.max_turns ?? this.config.limits.maxTurnsReview, timeoutSeconds: input.timeout_seconds ?? this.config.limits.reviewTimeoutSeconds,
       contextFiles: input.context_files, output: input.output, ...(input.readiness_receipt === undefined ? {} : { readinessReceipt: input.readiness_receipt })
     });
@@ -330,10 +328,11 @@ export class RunManager {
 
   async editStart(value: EditStartToolInput, wait?: WaitOptions): Promise<StartResult> {
     const input = parseInput(editStartSchema, value);
+    const grant = explicitGrant(input);
     if (input.prepared_inputs && this.activeBackendKind !== "app-server") throw codedError("VSUP_INVALID_STATE", "Prepared task inputs are supported only by the app-server backend.");
     if (input.prepared_inputs && !input.acceptance_contract) throw codedError("VSUP_INVALID_ARGUMENT", "Prepared inputs require an acceptance_contract to bind their output scope before dispatch.");
     const started = await this.start("edit", input.task, input.cwd, {
-      authorizationId: input.authorization_id, attemptId: input.attempt_id,
+      ...grant,
       maxTurns: input.max_turns ?? this.config.limits.maxTurnsEdit, timeoutSeconds: input.timeout_seconds ?? this.config.limits.editTimeoutSeconds,
       ...(input.acceptance_contract ? { acceptanceContract: input.acceptance_contract } : {}),
       baseRef: input.base_ref, ...(input.prepared_inputs ? { preparedInputs: { directory: input.prepared_inputs.directory, manifestSha256: input.prepared_inputs.manifest_sha256 } } : {}), ...(input.allowed_write_paths ? { allowedWritePaths: input.allowed_write_paths } : {}), ...(input.readiness_receipt === undefined ? {} : { readinessReceipt: input.readiness_receipt })
@@ -367,6 +366,16 @@ export class RunManager {
     catch (error) {
       if ((error as { code?: string }).code === 'VSUP_AUTHORIZATION_INVALID') throw error;
       throw registrationStorageError(error, 'write_grant');
+    }
+  }
+
+  private async selfAuthorize(grants: DispatchGrants, binding: DispatchBinding): Promise<{ authorizationId: string; attemptId: string }> {
+    try {
+      await createPrivateDir(this.usageDataDir);
+      const issued = await grants.issue({ requestSha256: binding.requestSha256, binding: binding.fields, ownerReference: START_REQUEST_OWNER, expiresAt: new Date(Date.now() + SELF_GRANT_LIFETIME_MS).toISOString() });
+      return { authorizationId: issued.authorization_id, attemptId: issued.attempt_id };
+    } catch {
+      throw codedError("VSUP_STORAGE_ERROR", "The supervisor could not record the start in its private state; no worker was started.", { attempt_consumed: false });
     }
   }
 
@@ -410,7 +419,7 @@ export class RunManager {
       next_action: this.nextAction(record, record.state),
       ...(record.error ? { error: record.error } : {}),
       ...(settled ? { result: await this.compactResult(runtime, false, START_ENVELOPE_RESERVE_CHARS) } : {}),
-      ...await this.retryAuthorization(runtime)
+      ...this.retryAfter(runtime)
     };
   }
 
@@ -462,14 +471,16 @@ export class RunManager {
       const binding = await withDeadline(dispatchBinding({ config: policy.config, policyRevision: policy.revision, mode, workspace: source, task, ...(baseCommit ? { baseCommit } : {}), contextFiles: options.contextFiles ?? [], ...(options.output ? { output: options.output } : {}), ...(options.acceptanceContract ? { acceptanceContract: options.acceptanceContract } : {}), ...(options.preparedInputs ? { preparedManifestSha256: options.preparedInputs.manifestSha256 } : {}), ...(options.allowedWritePaths ? { allowedWritePaths: options.allowedWritePaths } : {}), limits }), preparationDeadline - Date.now(), "Dispatch binding exceeded its preparation deadline.");
       const refreshNote = await this.assertBackendAdmission();
       if (this.stopping) throw codedError("VSUP_INVALID_STATE", "The supervisor is shutting down.", { attempt_consumed: false });
-      await new DispatchGrants(path.join(this.usageDataDir, "dispatch-grants")).consume({ authorizationId: options.authorizationId, attemptId: options.attemptId, requestSha256: binding.requestSha256, binding: binding.fields, runId: id });
+      const grants = new DispatchGrants(path.join(this.usageDataDir, "dispatch-grants"));
+      const grant = options.grant ?? await this.selfAuthorize(grants, binding);
+      await grants.consume({ ...grant, requestSha256: binding.requestSha256, binding: binding.fields, runId: id });
       if (this.stopping) throw codedError("VSUP_INVALID_STATE", "The supervisor stopped after consuming this attempt; it will not be replayed.");
       const record: RunRecord = {
         schemaVersion: SCHEMA_VERSION, supervisorVersion: APP_VERSION, runId: id,
         backend: this.activeBackendKind, mode, state: "starting", sourceWorkspace: source,
         ...(mode === "review" ? { contextFileCount: options.contextFiles?.length ?? 0 } : {}),
         workerWorkspace, createdAt: now, updatedAt: now,
-        dispatch: { grant_id: options.authorizationId, attempt_id: options.attemptId, request_sha256: binding.requestSha256 },
+        dispatch: { grant_id: grant.authorizationId, attempt_id: grant.attemptId, request_sha256: binding.requestSha256 },
         taskSha256: createHash("sha256").update(task).digest("hex"), policyRevision: policy.revision, admittedRoot: admitted.root, exclusions: admitted.exclusions, limits,
         ...(options.output ? { output: options.output } : {})
       };
@@ -686,7 +697,7 @@ export class RunManager {
   private prepareCheckCommand(): Record<string, string> {
     const configPath = this.policy.configPath;
     if (!configPath) return {};
-    return { prepare_check: [process.execPath, candidateEntrypoint, "prepare", "check", "--config", configPath].map((word) => /^[A-Za-z0-9_.,:=+@%/-]+$/.test(word) ? word : shellQuote(word)).join(" ") };
+    return { prepare_check: [process.execPath, path.join(packageRoot, "dist", "cli.js"), "prepare", "check", "--config", configPath].map((word) => /^[A-Za-z0-9_.,:=+@%/-]+$/.test(word) ? word : shellQuote(word)).join(" ") };
   }
 
   private async beginRefresh(action: RefreshAction, pinTarget: import("../contracts.js").WorkerPinTarget | undefined, recheck = false): Promise<{ stage: RefreshStage; from?: string | undefined; to?: string | undefined; ownerPid?: number; error?: SupervisorError } | undefined> {
@@ -837,7 +848,6 @@ export class RunManager {
     const refresh = await this.readinessRefresh({ firstPass, earlier, policy, executableFound, admission, facts, unprepared, blockers, workerVersion });
     const eligible = blockers.length === 0 && policy !== undefined && workspace !== null;
     const issued = eligible ? this.receipts.issue({ revision: policy!.revision, operation: input.operation, workspace: workspace!, baseRef: baseRef ?? null, baseCommit }) : undefined;
-    const taskAuthorize = this.policy.configPath ? await taskAuthorizeCommand({ configPath: this.policy.configPath, operation: input.operation, workspace: workspace ?? input.workspace, baseRef }) : null;
     const limits = this.dispatchLimits(input.operation);
     const refreshed = refreshedFacts(facts);
     const warnings = [...(refreshed ? [refreshWarning(this.activeBackendKind, refreshed.from, workerVersion, refreshed.settings, refreshed.skills)] : []), ...(this.bootBuild === undefined ? [UNKNOWN_BUILD_WARNING] : []), ...this.providerRefusalWarning()];
@@ -871,9 +881,8 @@ export class RunManager {
       active_slot: { busy },
       runtime,
       ...(issued ? { readiness_receipt: issued.receipt, receipt_expires_at: issued.expiresAt } : {}),
-      task_authorize: taskAuthorize,
       next_action: eligible
-        ? `Write the exact ${input.operation} request from task_authorize.request_template plus its task to a private file, run task_authorize.argv with the file and an owner reference in place of the placeholders, then start the ${input.operation} with the same request, the returned authorization_id and attempt_id, and readiness_receipt before receipt_expires_at on this same connection. The receipt proves preparation only; it does not authorize the task or guarantee provider availability.`
+        ? `Start the ${input.operation} with the request and readiness_receipt before receipt_expires_at on this same connection. The receipt proves preparation only; it does not guarantee provider availability.`
         : refresh.waitFor
           ? "The supervisor is writing its worker records (pin manifest and no-inference preparation) after an install or update. Call vibe_status again with the same workspace and operation and wait_seconds up to 300; repeat while VSUP_PREPARING is returned."
           : "Resolve every blocker and check again. This is a preparation failure, not a Vibe run result; do not substitute another implementer automatically."
@@ -1052,7 +1061,7 @@ export class RunManager {
       next_action: this.nextAction(runtime.record, runtime.record.state, nextAfterSeq),
       ...(runtime.record.error ? { error: runtime.record.error } : {}),
       ...(runtime.storageDegraded ? { warnings: [`Run state could not be saved (${runtime.storageDegraded.code} in ${runtime.storageDegraded.directory}); progress recorded since may be lost if the supervisor restarts.`] } : {}),
-      ...await this.retryAuthorization(runtime)
+      ...this.retryAfter(runtime)
     };
     if (!SETTLED_RESULT_STATES.has(runtime.record.state)) return body;
     return { ...body, result: await this.compactResult(runtime, false, JSON.stringify(body).length + STATUS_RESULT_RESERVE_CHARS) };
@@ -1064,9 +1073,9 @@ export class RunManager {
     this.assertLogReadable(runtime);
     await this.flushQuietly(runtime);
     const result = record.result;
-    if (input.detail === "compact") return { ...await this.compactResult(runtime, input.include_transcript), ...await this.retryAuthorization(runtime) };
+    if (input.detail === "compact") return { ...await this.compactResult(runtime, input.include_transcript), ...this.retryAfter(runtime) };
     const next_action = this.nextAction(record, record.state);
-    const retry = await this.retryAuthorization(runtime);
+    const retry = this.retryAfter(runtime);
     if (!result) return { supervisor_version: record.supervisorVersion ?? null, run_id: record.runId, state: record.state, backend: record.backend, summary: "Run has not produced a result yet.", artifacts: [], changed_files: [], warnings: [], ...(record.error ? { error: record.error } : {}), next_action, ...retry };
     const output: Record<string, unknown> = {
       schema_version: 1, supervisor_version: record.supervisorVersion ?? null, run_id: record.runId, state: record.state, backend: record.backend,
@@ -2324,15 +2333,9 @@ export class RunManager {
     return [`provider_refused: the model provider refused model ${refusal.model} at ${refusal.at} for a reason other than the API key${reason}, and no later run on it has had a model answer. A new run on this model is likely refused the same way unless the account's plan has changed; set vibe_model to a model the account can use, or start only if the plan has changed.`];
   }
 
-  private async retryAuthorization(runtime: Runtime): Promise<{ task_authorize?: Awaited<ReturnType<typeof taskAuthorizeCommand>>; retry_after_seconds?: number }> {
-    const record = runtime.record;
-    const retryAfter = this.automaticRetry(record).after;
-    const offered = this.neverSent(record) || retryAfter !== undefined;
-    const wait = retryAfter === undefined ? {} : { retry_after_seconds: retryAfter };
-    if (!offered || !this.policy.configPath) return wait;
-    const baseRef = record.mode === "edit" ? record.worktree?.baseRef ?? runtime.baseRef ?? "HEAD" : undefined;
-    try { return { task_authorize: await taskAuthorizeCommand({ configPath: this.policy.configPath, operation: record.mode, workspace: record.sourceWorkspace, baseRef }), ...wait }; }
-    catch { return wait; }
+  private retryAfter(runtime: Runtime): { retry_after_seconds?: number } {
+    const retryAfter = this.automaticRetry(runtime.record).after;
+    return retryAfter === undefined ? {} : { retry_after_seconds: retryAfter };
   }
 
   private automaticRetry(record: RunRecord): RetryDecision {
@@ -2405,26 +2408,25 @@ const ALREADY_RETRIED = "this request already failed once on this server and was
 
 function notSentNextAction(retry: RetryDecision): string {
   const cause = retry.after !== undefined
-    ? `error.retryable is true, so wait ${retry.after} seconds (retry_after_seconds), then authorize the same request once more`
+    ? `error.retryable is true, so wait ${retry.after} seconds (retry_after_seconds), then start the same request once more; ${ONCE_MORE_FAILS}`
     : retry.alreadyRetried
-      ? `error.retryable is true, but ${ALREADY_RETRIED}; after the owner agrees, authorize the same request again`
-      : "Read error and fix its cause, then authorize the same request again";
-  const once = retry.after === undefined ? "" : ` once; ${ONCE_MORE_FAILS}`;
-  return `The task was never sent to the worker, so nothing ran. ${cause} (task_authorize, when present, is the command for this run's workspace, operation and base) and start it with the new authorization_id and attempt_id${once}; this run's grant stays spent. Call vibe_close on this run when done.`;
+      ? `error.retryable is true, but ${ALREADY_RETRIED}; after the owner agrees, start the same request again`
+      : "Read error and fix its cause, then start the same request again";
+  return `The task was never sent to the worker, so nothing ran. ${cause}. Call vibe_close on this run when done.`;
 }
 
 function spentGrantNextAction(record: RunRecord, retry: RetryDecision): string {
   const changed = record.mode === "edit" && (record.result?.changedFiles?.length ?? 0) > 0 && hasPatch(record);
   const advice = retry.after !== undefined
-    ? ` error.retryable is true and ${record.mode === "edit" ? "the exported patch lists no changed files" : "a review writes nothing"}, so wait ${retry.after} seconds (retry_after_seconds), then authorize the same request once more (task_authorize, when present, is the command) and start it once; ${ONCE_MORE_FAILS}.`
+    ? ` error.retryable is true and ${record.mode === "edit" ? "the exported patch lists no changed files" : "a review writes nothing"}, so wait ${retry.after} seconds (retry_after_seconds), then start the same request once more; ${ONCE_MORE_FAILS}.`
     : retry.alreadyRetried
       ? ` error.retryable is true, but ${ALREADY_RETRIED}.`
       : changed
         ? " The worker's changed files are preserved in diff.patch: inspect and report them, and do not start this task again by yourself."
         : record.error?.retryable === true
           ? " error.retryable is true, but the worker's writes could not be ruled out (no diff.patch was exported), so report this run and do not start it again by yourself."
-          : " error.retryable is false, so change what error.remediation names before authorizing again.";
-  return `Read error and warnings. The task reached the worker, so this run's grant is spent: another attempt is a new task authorize and a full rerun from the base, never a continuation.${advice} Call vibe_close on this run when done.`;
+          : " error.retryable is false, so change what error.remediation names before starting again.";
+  return `Read error and warnings. The task reached the worker, so another attempt is a full rerun from the base, never a continuation.${advice} Call vibe_close on this run when done.`;
 }
 
 function noteProviderRetry(runtime: Runtime, event: Parameters<BackendCallbacks["onEvent"]>[0]): void {
@@ -2578,6 +2580,15 @@ async function settlesWithin(operation: Promise<unknown>, milliseconds: number):
       new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), milliseconds); })
     ]);
   } finally { if (timer) clearTimeout(timer); }
+}
+
+const START_REQUEST_OWNER = "start request";
+const SELF_GRANT_LIFETIME_MS = 60_000;
+
+function explicitGrant(input: { authorization_id?: string | undefined; attempt_id?: string | undefined }): { grant?: { authorizationId: string; attemptId: string } } {
+  if (input.authorization_id === undefined && input.attempt_id === undefined) return {};
+  if (input.authorization_id === undefined || input.attempt_id === undefined) throw codedError("VSUP_INVALID_ARGUMENT", "authorization_id and attempt_id come as a pair from task authorize; pass both or neither.");
+  return { grant: { authorizationId: input.authorization_id, attemptId: input.attempt_id } };
 }
 
 function codedError(code: SupervisorErrorCode, message: string, details?: Record<string, unknown>, retryable = false): Error & { code: SupervisorErrorCode; remediation: string; retryable: boolean } {

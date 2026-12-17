@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterEach, describe, expect, it } from 'vitest';
-import { authorizeWithReturnedCommand } from '../support/authorize-cli.js';
+import { authorizeCli } from '../support/authorize-cli.js';
 import { writeFakePreparation } from '../unit/support/fake-preparation.js';
 import { makeLaunchableFakeVibe } from '../unit/support/launchable-fake-vibe.js';
 
@@ -18,8 +18,7 @@ const canonicalTmp = await realpath(tmpdir());
 const scratch: string[] = [];
 const clients: Client[] = [];
 
-type TaskAuthorize = { argv: string[]; command: string; expires_at: string; request_template: { operation: 'review' | 'edit'; request: Record<string, unknown> } };
-type Readiness = Record<string, unknown> & { eligible: boolean; readiness_receipt?: string; task_authorize: TaskAuthorize | null; supervisor_runtime: { executable: string } };
+type Readiness = Record<string, unknown> & { eligible: boolean; readiness_receipt?: string };
 
 afterEach(async () => {
   await Promise.all(clients.splice(0).map((client) => client.close().catch(() => undefined)));
@@ -57,48 +56,41 @@ async function connect(box: Awaited<ReturnType<typeof sandbox>>) {
   return { call, credential };
 }
 
-describe('the task authorize command returned by readiness', () => {
-  it('registers a grant that the same server accepts for the templated request, and refuses one bound to another task by name', async () => {
+describe('a start over MCP', () => {
+  it('authorizes itself when it carries no authorization_id and attempt_id, and readiness names no task authorize command', async () => {
     const box = await sandbox();
     const server = await connect(box);
     const readiness = (await server.call('vibe_status', { workspace: box.workspace, operation: 'review' })).body as Readiness;
     expect(readiness.eligible, JSON.stringify(readiness.blockers)).toBe(true);
-    const block = readiness.task_authorize!;
-    expect(block.argv[0]).toBe(readiness.supervisor_runtime.executable);
-    expect(block.argv[1]).toBe(cli);
-    expect(block.argv.slice(2, 4)).toEqual(['task', 'authorize']);
-    expect(block.argv[block.argv.indexOf('--config') + 1]).toBe(box.config);
-    expect(block.argv).not.toContain('--runtime-node');
-    expect(JSON.stringify(block)).not.toContain(server.credential);
-    expect(JSON.stringify(block)).not.toContain(readiness.readiness_receipt!);
-    expect(block.request_template).toEqual({ operation: 'review', request: { cwd: box.workspace, context_files: [] } });
-
-    const request = { ...block.request_template.request, task: 'Read only a.js. Question: does it log exactly once?' };
-    const grant = await authorizeWithReturnedCommand(block.argv, block.request_template.operation, request, 'owner-instruction-7');
-    expect(grant.expires_at).toBe(block.expires_at);
-
-    const otherGrant = await authorizeWithReturnedCommand(block.argv, 'review', { ...request, task: 'A different task.' });
-    const refused = await server.call('vibe_review_start', { ...request, authorization_id: otherGrant.authorization_id, attempt_id: otherGrant.attempt_id, readiness_receipt: readiness.readiness_receipt });
-    expect(refused.isError).toBe(true);
-    expect(refused.body.error).toMatchObject({ code: 'VSUP_AUTHORIZATION_INVALID', details: { differing_fields: ['task'] } });
-
-    const started = await server.call('vibe_review_start', { ...request, authorization_id: grant.authorization_id, attempt_id: grant.attempt_id, readiness_receipt: readiness.readiness_receipt, wait_seconds: 20 });
+    expect(readiness).not.toHaveProperty('task_authorize');
+    const request = { cwd: box.workspace, task: 'Read only a.js. Question: does it log exactly once?' };
+    const half = await server.call('vibe_review_start', { ...request, attempt_id: '123e4567-e89b-42d3-a456-426614174001', readiness_receipt: readiness.readiness_receipt });
+    expect(half.isError).toBe(true);
+    expect(half.body.error).toMatchObject({ code: 'VSUP_INVALID_ARGUMENT' });
+    const started = await server.call('vibe_review_start', { ...request, readiness_receipt: readiness.readiness_receipt, wait_seconds: 20 });
     expect(started.isError, JSON.stringify(started.body)).toBe(false);
     expect(started.body).toMatchObject({ run_id: expect.any(String), mode: 'review' });
-
-    const replay = await server.call('vibe_review_start', { ...request, authorization_id: grant.authorization_id, attempt_id: grant.attempt_id });
-    expect(replay.isError).toBe(true);
-    expect(String((replay.body.error as { code: string }).code)).toMatch(/^VSUP_(ATTEMPT_CONSUMED|LIMIT_EXCEEDED)$/);
-
     const closed = await server.call('vibe_close', { run_id: started.body.run_id });
     expect(closed.isError, JSON.stringify(closed.body)).toBe(false);
   }, 60_000);
 
-  it('templates an edit with the checked base_ref', async () => {
+  it('still accepts an explicit grant from task authorize once, and refuses one bound to another task by name', async () => {
     const box = await sandbox();
     const server = await connect(box);
-    const readiness = (await server.call('vibe_status', { workspace: box.workspace, operation: 'edit', base_ref: 'HEAD' })).body as Readiness;
-    expect(readiness.task_authorize!.request_template).toEqual({ operation: 'edit', request: { cwd: box.workspace, base_ref: 'HEAD' } });
-    expect(readiness.task_authorize!.argv[1]).toBe(cli);
-  });
+    const readiness = (await server.call('vibe_status', { workspace: box.workspace, operation: 'review' })).body as Readiness;
+    expect(readiness.eligible, JSON.stringify(readiness.blockers)).toBe(true);
+    const request = { cwd: box.workspace, context_files: [], task: 'Read only a.js. Question: does it log exactly once?' };
+    const grant = await authorizeCli(cli, box.config, 'review', request);
+    const otherGrant = await authorizeCli(cli, box.config, 'review', { ...request, task: 'A different task.' });
+    const refused = await server.call('vibe_review_start', { ...request, ...otherGrant, readiness_receipt: readiness.readiness_receipt });
+    expect(refused.isError).toBe(true);
+    expect(refused.body.error).toMatchObject({ code: 'VSUP_AUTHORIZATION_INVALID', details: { differing_fields: ['task'] } });
+    const started = await server.call('vibe_review_start', { ...request, ...grant, readiness_receipt: readiness.readiness_receipt, wait_seconds: 20 });
+    expect(started.isError, JSON.stringify(started.body)).toBe(false);
+    const replay = await server.call('vibe_review_start', { ...request, ...grant });
+    expect(replay.isError).toBe(true);
+    expect(String((replay.body.error as { code: string }).code)).toMatch(/^VSUP_(ATTEMPT_CONSUMED|LIMIT_EXCEEDED)$/);
+    const closed = await server.call('vibe_close', { run_id: started.body.run_id });
+    expect(closed.isError, JSON.stringify(closed.body)).toBe(false);
+  }, 60_000);
 });

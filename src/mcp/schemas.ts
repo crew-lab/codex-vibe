@@ -16,8 +16,8 @@ const allowedWritePath = z.string().refine((value) => safeRelativePath.safeParse
 const allowedWritePaths = z.array(allowedWritePath).min(1).max(MAX_ALLOWED_WRITE_PATHS).refine((values) => new Set(values).size === values.length, "Duplicate allowed write path");
 
 export const reviewStartSchema = z.object({
-  authorization_id: runId,
-  attempt_id: runId,
+  authorization_id: runId.optional(),
+  attempt_id: runId.optional(),
   task,
   cwd: workspace,
   context_files: z.array(z.string().min(1).max(4096)).max(50).default([]),
@@ -29,8 +29,8 @@ export const reviewStartSchema = z.object({
 }).strict();
 
 export const editStartSchema = z.object({
-  authorization_id: runId,
-  attempt_id: runId,
+  authorization_id: runId.optional(),
+  attempt_id: runId.optional(),
   task,
   cwd: workspace,
   base_ref: baseRef.default("HEAD"),

@@ -904,30 +904,28 @@ describe('worker changes around a run', () => {
     expect(result.warnings.filter((warning) => warning.startsWith('worker_updated_during_run'))).toEqual([expect.stringMatching(/could not be re-read after the run \(dist-info-missing\); it may have been updated or removed/)]);
   }, 60_000);
 
-  it('offers the authorize command again for a launch that never sent the task', async () => {
+  it('says to start the same request again for a launch that never sent the task', async () => {
     const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     const manager = box.manager();
     await writeFile(path.join(box.environments[minimumVibe]!.directory, 'scenario.json'), JSON.stringify({ name: 'startup-failure', serverVersion: minimumVibe, startup: { exitCode: 1, stderr: 'Error: the Unified Harness runtime could not be loaded' } }));
     const finished = await (await grant(manager, box.workspace))();
     expect(finished).toMatchObject({ state: 'failed', result: { execution_state: 'not_started' } });
-    const status = await manager.status({ run_id: finished.run_id }) as { next_action: string; task_authorize?: { argv: string[]; request_template: { operation: string; request: { cwd: string } } } };
-    expect(status.next_action).toMatch(/never sent to the worker.*authorize the same request again/);
-    expect(status.task_authorize?.argv.slice(-2)).toEqual(['--config', box.configPath]);
-    expect(status.task_authorize?.request_template).toMatchObject({ operation: 'review', request: { cwd: box.workspace } });
-    const full = await manager.result({ run_id: finished.run_id, detail: 'full' }) as { next_action: string; task_authorize?: { argv: string[] } };
+    const status = await manager.status({ run_id: finished.run_id }) as { next_action: string };
+    expect(status.next_action).toMatch(/never sent to the worker.*start the same request again/);
+    expect(status).not.toHaveProperty('task_authorize');
+    const full = await manager.result({ run_id: finished.run_id, detail: 'full' }) as { next_action: string };
     expect(full.next_action).toBe(status.next_action);
-    expect(full.task_authorize?.argv.at(-1)).toBe(box.configPath);
-    const compact = await manager.result({ run_id: finished.run_id }) as { task_authorize?: { argv: string[] } };
-    expect(compact.task_authorize?.argv.at(-1)).toBe(box.configPath);
+    expect(full).not.toHaveProperty('task_authorize');
+    expect(await manager.result({ run_id: finished.run_id })).not.toHaveProperty('task_authorize');
   }, 60_000);
 
   it('keeps the ordinary next action for a run that did start', async () => {
     const box = await vibeBox({ versions: [minimumVibe], initial: minimumVibe });
     const manager = box.manager();
     const finished = await (await grant(manager, box.workspace))();
-    const status = await manager.status({ run_id: finished.run_id }) as { next_action: string; task_authorize?: unknown };
+    const status = await manager.status({ run_id: finished.run_id }) as { next_action: string };
     expect(status.next_action).not.toMatch(/never sent/);
-    expect(status.task_authorize).toBeUndefined();
+    expect(status).not.toHaveProperty('task_authorize');
   }, 60_000);
 });
 

@@ -34,9 +34,9 @@ describe("MCP tool input schemas", () => {
     expect(() => toolSchemas.vibe_review_start.parse({ ...base, allowed_write_paths: ["src/a.ts"] })).toThrow();
   });
 
-  it("requires UUIDv4 authorization and attempt identifiers on each start", () => {
+  it("takes optional authorization and attempt identifiers, which must be UUIDv4 when given", () => {
     for (const schema of [toolSchemas.vibe_review_start, toolSchemas.vibe_edit_start]) {
-      expect(() => schema.parse({ task: "Inspect", cwd: "/repo" })).toThrow();
+      expect(schema.parse({ task: "Inspect", cwd: "/repo" })).not.toHaveProperty("authorization_id");
       expect(() => schema.parse({ authorization_id: "123e4567-e89b-12d3-a456-426614174000", attempt_id: runId, task: "Inspect", cwd: "/repo" })).toThrow();
       expect(() => schema.parse({ authorization_id: runId, attempt_id: "123e4567-e89b-12d3-a456-426614174000", task: "Inspect", cwd: "/repo" })).toThrow();
     }
