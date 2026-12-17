@@ -35,3 +35,9 @@ Run `8fb2961f-f984-49f1-b335-ea24b862dcb4` used an independent temporary supervi
 - Round 1 passed [review-stock](pack-1-review-stock.json) in 7.3 seconds (run `78d3dc09-07df-4d26-9365-ec8c9a18d053`), [review-total](pack-1-review-total.json) in 31 seconds (run `2083faf1-b2ce-4b84-9d6e-19b414f0ba76`), and [edit-shipping](pack-1-edit-shipping.json) in 20 seconds (run `aff145d0-c8e1-450a-97c5-b4b400b9ce9e`).
 - Before `edit-reserve-all`, the local trial connection twice returned `VSUP_AUTH_REQUIRED` with credential status `not-found`. Native Codex readiness reported the Keychain credential present and eligible. Authorization succeeded, but the native start then returned `VSUP_AUTH_REQUIRED` with `ai.mistral.vibe=not-found,vibe=not-found` and `attempt_consumed: false`.
 - Stopped for credential recovery. The fourth task did not start, so round 1 has three passes and no fourth result. The quality threshold was not evaluated. No hard edits or later trials ran.
+
+### Authentication recheck after Vibe sign-in
+
+- The owner signed in to Vibe again. Resuming `edit-reserve-all` on the same candidate still returned `VSUP_AUTH_REQUIRED` at readiness, with credential status `not-found`.
+- A presence-only check found `MISTRAL_API_KEY` unset in the trial environment and neither documented macOS Keychain entry present. No credential value was read or recorded.
+- No worker run started. Round 1 remains at three passing tasks, with `edit-reserve-all` and subsequent trials pending.
