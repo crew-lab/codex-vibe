@@ -15,6 +15,8 @@
 
 Shown on a worker:
 
+- **The `522fc21` archive passed three GLM Free pack tasks on Vibe 3.2.4.** `review-stock` passed in 7.3 seconds, `review-total` in 31 seconds, and `edit-shipping` in 20 seconds. Fresh setup, native readiness and the invalid-model diagnostic also passed. [Qualification record](research/evidence/vibe-223-release-522fc21-20261217/README.md).
+
 - **The new default model completed a native Codex review.** On Vibe 3.2.4, readiness moved from `VSUP_PREPARING` to eligible. `review-stock` passed all four checks in 7.4 seconds, using `zai-glm-5-3-flash-vibe-free` with high thinking and exactly three reads. [Review record](research/evidence/vibe-324-package-223-20261216/review-stock.json).
 
 - **Vibe passes the quality pack:** 12 of 12 on 3.1.2, 4 of 4 on 3.1.3 (three times) and on 3.1.5, and 4 of 4 on 3.2.0 with the installed 2.2.3 archive (2026-12-03). Every review read exactly its three named files, with thinking `high`.
@@ -51,7 +53,7 @@ The daily check against the newest Vibe (`.github/workflows/vibe-canary.yml`) ha
 
 ## What does not work well yet
 
-- **GLM Free has one passing stock review and nothing else.** The pack, the hard edits and any edit at all are pending on it. Availability on other plans and its data terms are unverified.
+- **GLM Free model access blocked the fourth pack task on `522fc21`.** Explicit API-key setup cleared the missing-credential blocker. On `edit-reserve-all`, Mistral returned HTTP 403 and said `zai-glm-5-3-flash-vibe-free` was unavailable on the subscription tier for that request. The supervisor named the model and classified the refusal as non-retryable `provider_refused`. The round ended with three passes and one refusal. The two-round quality threshold remains unevaluated, and the hard edits and later trials are pending. [Run record](research/evidence/vibe-223-release-522fc21-20261217/pack-1-edit-reserve-all.json).
 - **Nothing in the supervisor asks the owner before a start** (owner, 2026-12-17). Whether a start needs approval is the host's setting for tool calls, and the same request can be started more than once; one retry is the skill's rule. Whether Codex asks has not been seen.
 - **A wrong or unavailable `vibe_model` is found at the first model call,** after the start, not at readiness. The entry the supervisor writes carries no price, so no run can be priced: a configuration that sets `limits.max_cost_usd` or a root's `max_cost_usd_per_day` is refused when it is loaded, and `limits.max_tokens` is the limit that holds.
 - **A Vibe release can stop all work until the supervisor is fixed.** Four releases in four weeks did. The daily check finds the next one the same day; work still stops until a fixed supervisor is installed.
@@ -69,6 +71,8 @@ The daily check against the newest Vibe (`.github/workflows/vibe-canary.yml`) ha
 - **Copy-rules stays open in its own project:** carry forward the undefined digest reference, the missing snapshot parent and the stdout/stderr assertion, reproduce the documented command and run the focused tests before acceptance.
 
 ## Evidence
+
+- 2026-12-17: [`522fc21` archive checksums, fresh setup, readiness, invalid-model diagnostic, three pack passes and the tier refusal](research/evidence/vibe-223-release-522fc21-20261217/README.md).
 
 - 2026-12-16: [plain Vibe GLM Free probe](research/evidence/glm-free-plain-vibe-20261216/README.md) and [2.2.3 packaging, installation, registration, native readiness and trials](research/evidence/vibe-324-package-223-20261216/README.md).
 
@@ -91,7 +95,7 @@ The 2.2.1 release candidate was built and verified on the worker machine on 2026
 
 ### On the worker machine
 
-Everything below runs on the archive built from `b1542bc`. The checksums of that archive go into every record, because the archive that passes is the release.
+Everything below runs on the archive built from `b1542bc`. The checksums of that archive go into every record, because the archive that passes is the release. Start again at step 1 for this build. Before the GLM Free pack, supply a credential with access to `zai-glm-5-3-flash-vibe-free`, or get the owner's decision on a supported `vibe_model` to qualify. The three passes on `522fc21` are comparison evidence for the new build.
 
 **When to stop (owner, 2026-12-17).** Stop when a result under test fails: a step below that does not give the result it names. An obstacle in your own install (a path, a stale workspace root, a file permission, a misplaced setting that the message explains) is not a result: fix it, write into the record what it was and what you changed, and go on. The owner is needed for a Codex restart, a key or a decision. If the same obstacle comes a second time, report it as a finding.
 
