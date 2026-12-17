@@ -20,3 +20,18 @@ a94f74096f8f382c5a382e39721ea2dbb5186cc7b0b3c34b18e800b76d190068  preparation-ki
 a9c541f4e8842a0c5e92c7537801c8d07dd1b20adeb1ed65d989f0801949ce2c  preparation-kit-2.2.3/v2-conformance-check.mjs
 0b0e1b555f42b195805724062a445bf96b19f348c8718a68d16e39a43c3846eb  preparation-kit-2.2.3/SHA256SUMS
 ```
+
+## Step 2: readiness — passed
+
+After the owner restarted Codex, the native connection reported candidate SHA-256 `b316c18a413abf1224bc2fa70b8a96adb62d76a3014ff1bdb755655b4155dc20`, matching the preparation kit. Readiness returned `VSUP_PREPARING` at pinning, then eligible with preparation passed and `zai-glm-5-3-flash-vibe-free` on Vibe 3.2.4.
+
+## Step 3: invalid model — passed
+
+Run `8fb2961f-f984-49f1-b335-ea24b862dcb4` used an independent temporary supervisor config for the same archive, leaving the registered GLM Free server available. The provider rejected the made-up model with HTTP 400 and code 1500. The supervisor returned `VSUP_BACKEND_ERROR`, reason `invalid_model`, classification `configuration`, and `retryable: false`. The top-level message named the model and directed the operator to change `vibe_model` and restart. The run closed and the [quality-pack record](invalid-model-retest.json) reports the expected failed worker execution.
+
+## Step 4: quality pack — incomplete
+
+- The pack driver initially expected readiness to advertise the grant command. This release omits it because grants are optional. Invoking the supported `task authorize` CLI directly fixed the driver before any pack run started.
+- Round 1 passed [review-stock](pack-1-review-stock.json) in 7.3 seconds (run `78d3dc09-07df-4d26-9365-ec8c9a18d053`), [review-total](pack-1-review-total.json) in 31 seconds (run `2083faf1-b2ce-4b84-9d6e-19b414f0ba76`), and [edit-shipping](pack-1-edit-shipping.json) in 20 seconds (run `aff145d0-c8e1-450a-97c5-b4b400b9ce9e`).
+- Before `edit-reserve-all`, the local trial connection twice returned `VSUP_AUTH_REQUIRED` with credential status `not-found`. Native Codex readiness reported the Keychain credential present and eligible. Authorization succeeded, but the native start then returned `VSUP_AUTH_REQUIRED` with `ai.mistral.vibe=not-found,vibe=not-found` and `attempt_consumed: false`.
+- Stopped for credential recovery. The fourth task did not start, so round 1 has three passes and no fourth result. The quality threshold was not evaluated. No hard edits or later trials ran.
