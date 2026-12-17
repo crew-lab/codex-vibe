@@ -203,7 +203,7 @@ cp .codex/agents/vibe-reviewer.toml ~/.codex/agents/
 cp -R .agents/skills/vibe-supervisor ~/.agents/skills/
 ```
 
-Codex reads `~/.codex/agents/*.toml` and the skills under `~/.agents/skills/` on its next start; copy both again after a supervisor update. The agent uses only the five registered tools; it grants no permission by itself, and the host's approval of the start tool call is the owner's per-start check.
+Codex reads `~/.codex/agents/*.toml` and the skills under `~/.agents/skills/` on its next start; copy both again after a supervisor update. The agent uses only the five registered tools; it grants no permission by itself, and whether the owner approves each start tool call is the host's setting.
 
 ### Codex connection isolation
 

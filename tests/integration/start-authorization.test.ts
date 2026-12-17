@@ -87,10 +87,10 @@ describe('a start over MCP', () => {
     expect(refused.body.error).toMatchObject({ code: 'VSUP_AUTHORIZATION_INVALID', details: { differing_fields: ['task'] } });
     const started = await server.call('vibe_review_start', { ...request, ...grant, readiness_receipt: readiness.readiness_receipt, wait_seconds: 20 });
     expect(started.isError, JSON.stringify(started.body)).toBe(false);
-    const replay = await server.call('vibe_review_start', { ...request, ...grant });
-    expect(replay.isError).toBe(true);
-    expect(String((replay.body.error as { code: string }).code)).toMatch(/^VSUP_(ATTEMPT_CONSUMED|LIMIT_EXCEEDED)$/);
     const closed = await server.call('vibe_close', { run_id: started.body.run_id });
     expect(closed.isError, JSON.stringify(closed.body)).toBe(false);
+    const replay = await server.call('vibe_review_start', { ...request, ...grant });
+    expect(replay.isError).toBe(true);
+    expect(replay.body.error).toMatchObject({ code: 'VSUP_ATTEMPT_CONSUMED' });
   }, 60_000);
 });

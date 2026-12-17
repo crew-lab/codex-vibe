@@ -67,9 +67,9 @@ export async function dispatchBinding(input: DispatchBindingInput): Promise<Disp
   return { requestSha256: digest(canonical({ schema_version: 4, fields })), fields };
 }
 
-export function bindingMismatchError(registered: Readonly<Record<string, string>>, current: Readonly<Record<string, string>>, subject: string): Error {
+export function bindingMismatchError(registered: Readonly<Record<string, string>>, current: Readonly<Record<string, string>>, subject: string, fromGrant = false): Error {
   const differing = [...new Set([...Object.keys(registered), ...Object.keys(current)])].filter((field) => registered[field] !== current[field]).sort();
-  const runtimeHint = differing.some((field) => SERVER_RUNTIME_BINDING_FIELDS.has(field)) ? ' Run task authorize with the same vibe-supervisor install, Node executable and --config as the MCP server.' : '';
+  const runtimeHint = fromGrant && differing.some((field) => SERVER_RUNTIME_BINDING_FIELDS.has(field)) ? ' Run task authorize with the same vibe-supervisor install, Node executable and --config as the MCP server.' : '';
   const message = `${subject} in: ${differing.join(', ')}.${runtimeHint}`;
   return Object.assign(new Error(message), supervisorError('VSUP_AUTHORIZATION_INVALID', message, { differing_fields: differing }));
 }

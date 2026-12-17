@@ -369,16 +369,6 @@ export class RunManager {
     }
   }
 
-  private async selfAuthorize(grants: DispatchGrants, binding: DispatchBinding): Promise<{ authorizationId: string; attemptId: string }> {
-    try {
-      await createPrivateDir(this.usageDataDir);
-      const issued = await grants.issue({ requestSha256: binding.requestSha256, binding: binding.fields, ownerReference: START_REQUEST_OWNER, expiresAt: new Date(Date.now() + SELF_GRANT_LIFETIME_MS).toISOString() });
-      return { authorizationId: issued.authorization_id, attemptId: issued.attempt_id };
-    } catch {
-      throw codedError("VSUP_STORAGE_ERROR", "The supervisor could not record the start in its private state; no worker was started.", { attempt_consumed: false });
-    }
-  }
-
   private dispatchLimits(mode: RunMode, maxTurns?: number, timeoutSeconds?: number): RunLimits {
     const turns = maxTurns ?? (mode === "review" ? this.config.limits.maxTurnsReview : this.config.limits.maxTurnsEdit);
     return { timeoutSeconds: timeoutSeconds ?? (mode === "review" ? this.config.limits.reviewTimeoutSeconds : this.config.limits.editTimeoutSeconds), maxTurns: turns, maxEventBytes: this.config.limits.maxEventBytes, maxTranscriptBytes: this.config.limits.maxTranscriptBytes, maxArtifactBytes: this.config.limits.maxArtifactBytes, ...(this.config.limits.maxTokens === undefined ? {} : { maxTokens: this.config.limits.maxTokens }), ...(this.config.limits.maxCostUsd === undefined ? {} : { maxCostUsd: this.config.limits.maxCostUsd }), maxModelCalls: turnBackstop(turns) };
@@ -471,10 +461,9 @@ export class RunManager {
       const binding = await withDeadline(dispatchBinding({ config: policy.config, policyRevision: policy.revision, mode, workspace: source, task, ...(baseCommit ? { baseCommit } : {}), contextFiles: options.contextFiles ?? [], ...(options.output ? { output: options.output } : {}), ...(options.acceptanceContract ? { acceptanceContract: options.acceptanceContract } : {}), ...(options.preparedInputs ? { preparedManifestSha256: options.preparedInputs.manifestSha256 } : {}), ...(options.allowedWritePaths ? { allowedWritePaths: options.allowedWritePaths } : {}), limits }), preparationDeadline - Date.now(), "Dispatch binding exceeded its preparation deadline.");
       const refreshNote = await this.assertBackendAdmission();
       if (this.stopping) throw codedError("VSUP_INVALID_STATE", "The supervisor is shutting down.", { attempt_consumed: false });
-      const grants = new DispatchGrants(path.join(this.usageDataDir, "dispatch-grants"));
-      const grant = options.grant ?? await this.selfAuthorize(grants, binding);
-      await grants.consume({ ...grant, requestSha256: binding.requestSha256, binding: binding.fields, runId: id });
-      if (this.stopping) throw codedError("VSUP_INVALID_STATE", "The supervisor stopped after consuming this attempt; it will not be replayed.");
+      if (options.grant) await new DispatchGrants(path.join(this.usageDataDir, "dispatch-grants")).consume({ ...options.grant, requestSha256: binding.requestSha256, binding: binding.fields, runId: id });
+      const grant = options.grant ?? { authorizationId: randomUUID(), attemptId: randomUUID() };
+      if (this.stopping) throw codedError("VSUP_INVALID_STATE", "The supervisor stopped after accepting this start; it will not be replayed.");
       const record: RunRecord = {
         schemaVersion: SCHEMA_VERSION, supervisorVersion: APP_VERSION, runId: id,
         backend: this.activeBackendKind, mode, state: "starting", sourceWorkspace: source,
@@ -1588,9 +1577,9 @@ export class RunManager {
       };
       if (runtime.cancelRequested || isTerminal(runtime.record.state)) return;
       const currentPolicy = await this.admissionPolicy();
-      if (currentPolicy.revision !== runtime.record.policyRevision) throw codedError("VSUP_AUTHORIZATION_INVALID", "The dispatch policy changed after attempt consumption.");
+      if (currentPolicy.revision !== runtime.record.policyRevision) throw codedError("VSUP_AUTHORIZATION_INVALID", "The configuration changed after the start was accepted; nothing was sent to the worker.");
       const launch = await dispatchBinding({ config: currentPolicy.config, policyRevision: currentPolicy.revision, mode: runtime.record.mode, workspace: runtime.record.sourceWorkspace, task: runtime.task, ...(baseRef ? { baseCommit: baseRef } : {}), contextFiles: runtime.contextFiles, ...(runtime.record.output ? { output: runtime.record.output } : {}), ...(runtime.record.acceptanceContract ? { acceptanceContract: runtime.record.acceptanceContract } : {}), ...(runtime.record.preparedContextManifestSha256 ? { preparedManifestSha256: runtime.record.preparedContextManifestSha256 } : {}), ...(runtime.record.allowedWritePaths ? { allowedWritePaths: runtime.record.allowedWritePaths } : {}), limits });
-      if (launch.requestSha256 !== runtime.record.dispatch?.request_sha256) throw runtime.dispatchBinding ? bindingMismatchError(runtime.dispatchBinding.fields, launch.fields, "Dispatch inputs changed after attempt consumption, so this attempt will not be replayed. They changed") : codedError("VSUP_AUTHORIZATION_INVALID", "Dispatch inputs changed after attempt consumption; this attempt will not be replayed.");
+      if (launch.requestSha256 !== runtime.record.dispatch?.request_sha256) throw runtime.dispatchBinding ? bindingMismatchError(runtime.dispatchBinding.fields, launch.fields, "The request's inputs changed after the start was accepted, so nothing was sent to the worker. They changed") : codedError("VSUP_AUTHORIZATION_INVALID", "The request's inputs changed after the start was accepted; nothing was sent to the worker.");
       if (runtime.cancelRequested || isTerminal(runtime.record.state)) return;
       const result = await backend.start(input, this.callbacks(runtime));
       if (runtime.cancelRequested || isTerminal(runtime.record.state) || runtime.record.state === "closing" || SETTLED_RESULT_STATES.has(runtime.record.state)) {
@@ -2581,9 +2570,6 @@ async function settlesWithin(operation: Promise<unknown>, milliseconds: number):
     ]);
   } finally { if (timer) clearTimeout(timer); }
 }
-
-const START_REQUEST_OWNER = "start request";
-const SELF_GRANT_LIFETIME_MS = 60_000;
 
 function explicitGrant(input: { authorization_id?: string | undefined; attempt_id?: string | undefined }): { grant?: { authorizationId: string; attemptId: string } } {
   if (input.authorization_id === undefined && input.attempt_id === undefined) return {};

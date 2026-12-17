@@ -105,7 +105,7 @@ export class DispatchGrants {
       if (record.grant_id !== input.authorizationId) throw invalid();
       if (record.attempt_id !== input.attemptId) throw fail('VSUP_AUTHORIZATION_INVALID', 'This attempt_id does not belong to the authorization_id; pass the pair task authorize printed together.');
       if (Date.parse(record.expires_at) <= Date.now()) throw fail('VSUP_AUTHORIZATION_INVALID', `This authorization expired at ${record.expires_at}; register the task again.`);
-      if (record.request_sha256 !== input.requestSha256.toLowerCase()) throw record.binding ? bindingMismatchError(record.binding, input.binding, 'The start differs from its registered authorization') : invalid();
+      if (record.request_sha256 !== input.requestSha256.toLowerCase()) throw record.binding ? bindingMismatchError(record.binding, input.binding, 'The start differs from its registered authorization', true) : invalid();
       const attempts = path.join(this.root, 'consumed');
       await mkdir(attempts, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
       await this.verifyDirectory(attempts);

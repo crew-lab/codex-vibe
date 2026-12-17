@@ -291,17 +291,15 @@ describe('durable dispatch authorization', () => {
 
   it('authorizes a start without identifiers itself and keeps its dispatch triple in the record and the export', async () => {
     const { manager, root, source, data, shared, backend } = await fixture();
-    const issue = vi.spyOn(DispatchGrants.prototype, 'issue');
     const started = await manager.reviewStart({ task: 'review', cwd: source });
     await state(manager, started.run_id, 'running');
     expect(backend.starts).toBe(1);
-    expect(issue).toHaveBeenCalledWith(expect.objectContaining({ ownerReference: 'start request' }));
     await manager.close({ run_id: started.run_id });
     const directory = path.join(data, 'runs', started.run_id);
     const meta = JSON.parse(await readFile(path.join(directory, 'meta.json'), 'utf8'));
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     expect(meta.dispatch).toEqual({ grant_id: expect.stringMatching(uuid), attempt_id: expect.stringMatching(uuid), request_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    expect(await readdir(path.join(shared, 'dispatch-grants', 'consumed'))).toEqual([`${meta.dispatch.attempt_id}.json`]);
+    await expect(readdir(path.join(shared, 'dispatch-grants'))).rejects.toMatchObject({ code: 'ENOENT' });
     const output = path.join(root, 'export');
     await exportReport({ directory, output });
     const report = JSON.parse(await readFile(path.join(output, 'report.json'), 'utf8')) as { provenance: { dispatch: unknown } };
@@ -318,26 +316,13 @@ describe('durable dispatch authorization', () => {
     await expect(readdir(path.join(shared, 'dispatch-grants'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('leaves no grant behind when a start without identifiers is refused before the consume point', async () => {
-    const { manager, root, shared, backend } = await fixture();
-    const issue = vi.spyOn(DispatchGrants.prototype, 'issue');
-    await expect(manager.reviewStart({ task: 'review', cwd: root })).rejects.toMatchObject({ code: 'VSUP_WORKSPACE_INVALID' });
-    expect(issue).not.toHaveBeenCalled();
-    expect(backend.starts).toBe(0);
-    await expect(readdir(path.join(shared, 'dispatch-grants'))).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-
-  it('reports a self-authorization storage failure as unrecorded and starts nothing', async () => {
+  it('starts without identifiers while the grant store is unusable, and still refuses an explicit grant there', async () => {
     const { manager, source, shared, backend } = await fixture();
     await mkdir(path.join(shared, 'dispatch-grants'), { recursive: true, mode: 0o755 });
     await chmod(shared, 0o700);
     await chmod(path.join(shared, 'dispatch-grants'), 0o755);
-    let failure: unknown;
-    try { await manager.reviewStart({ task: 'review', cwd: source }); } catch (error) { failure = error; }
-    expect(failure).toMatchObject({ code: 'VSUP_STORAGE_ERROR', message: 'The supervisor could not record the start in its private state; no worker was started.', details: { attempt_consumed: false } });
-    expect(JSON.stringify(failure)).not.toContain('administrative');
+    await expect(manager.reviewStart({ task: 'review', cwd: source, authorization_id: randomUUID(), attempt_id: randomUUID() })).rejects.toMatchObject({ code: 'VSUP_STORAGE_ERROR' });
     expect(backend.starts).toBe(0);
-    await chmod(path.join(shared, 'dispatch-grants'), 0o700);
     const started = await manager.reviewStart({ task: 'review', cwd: source });
     await state(manager, started.run_id, 'running');
     expect(backend.starts).toBe(1);
