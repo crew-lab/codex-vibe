@@ -10,6 +10,8 @@ import { inspectOwnerLock } from '../core/owner-lock.js';
 import type { BackendKind, SupervisorBackend, SupervisorConfig } from '../contracts.js';
 import { APP_VERSION } from '../version.js';
 import { hasEarlierPinRecords } from '../preparation/worker-refresh.js';
+import { PinCheckError, inspectInstall } from '../backends/app-server/pin.js';
+import { selectedVibeVersion } from '../backends/app-server/supported-vibe.js';
 import { nodeVersionAtLeast } from '../runtime/node-version.js';
 import { CODEX_TOOL_TIMEOUT_SECONDS, DEFAULT_SERVER_NAME, MAX_TOOL_WAIT_SECONDS, MIN_CODEX_TOOL_TIMEOUT_SECONDS, codexConfigFile, installationLaunch, readCodexServers, type CodexLaunch, type CodexScope } from '../cli/codex.js';
 
@@ -90,8 +92,13 @@ async function appServerCheck(config: SupervisorConfig, injected: SupervisorBack
   if (capabilities.available) {
     return { name: 'vibe', ok: true, status: 'ok', ...(capabilities.version ? { version: capabilities.version } : {}), message: `The installed vibe-app-server matches the pinned manifest for Vibe ${capabilities.version}; the installed files were hashed and Vibe was not launched.` };
   }
-  if (capabilities.details?.pin_reason === 'manifest-missing' && !await hasEarlierPinRecords(config, preparationDataDir)) {
-    return { name: 'vibe', ok: true, status: 'warning', message: `No pin manifest yet at ${config.paths?.vibePinManifest}; the first readiness check writes it for the installed Vibe when every file matches its RECORD hash, or write it now with \`vibe-supervisor pin-manifest\`.${capabilities.executable ? ` (vibe-app-server: ${capabilities.executable})` : ''}` };
+  if (capabilities.executable && capabilities.details?.pin_reason === 'manifest-missing' && !await hasEarlierPinRecords(config, preparationDataDir)) {
+    const where = ` (vibe-app-server: ${capabilities.executable})`;
+    try { await inspectInstall({ executable: capabilities.executable, expectedVersion: selectedVibeVersion(config.vibeVersion), requireRecordHashes: true }); }
+    catch (error) {
+      return { name: 'vibe', ok: false, message: `No pin manifest at ${config.paths?.vibePinManifest}, and the first readiness check cannot write one: ${error instanceof PinCheckError ? error.message : 'the installed files could not be checked.'} Reinstall Vibe so its files match their RECORD, then run doctor again.${where}` };
+    }
+    return { name: 'vibe', ok: true, status: 'warning', message: `No pin manifest yet at ${config.paths?.vibePinManifest}; every installed file matches its RECORD hash, so the first readiness check writes it, or write it now with \`vibe-supervisor pin-manifest\`.${where}` };
   }
   const reason = typeof capabilities.details?.reason === 'string' ? capabilities.details.reason : 'The app-server pin check failed.';
   const code = typeof capabilities.details?.code === 'string' ? ` [${capabilities.details.code}]` : '';

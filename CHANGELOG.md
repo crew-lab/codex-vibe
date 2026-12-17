@@ -48,8 +48,8 @@ The supervisor repairs what it can prove safe, stops only for what needs the own
 
 ### Fixed
 
-- `setup` and `doctor` no longer fail a fresh install for the pin manifest that the first readiness check writes by itself: a manifest that does not exist yet, with no earlier pin record, is a `WARN vibe` and the exit code is 0. A manifest that is gone while a receipt or `pin-history/` remains is still a failure.
-- The remedy of `model_not_selected` says Vibe did not take the entry (it reports another model, or none), and the remedy of `VSUP_VIBE_VERSION_UNSUPPORTED` names the configured minimum (`vibe_version`) instead of the built-in one.
+- `setup` and `doctor` no longer fail a fresh install for the pin manifest that the first readiness check writes by itself: a manifest that does not exist yet, with no earlier pin record and every installed file matching its `RECORD` hash, is a `WARN vibe` and the exit code is 0. A manifest that is gone while a receipt or `pin-history/` remains is still a failure.
+- The remedy of `model_not_selected` says Vibe did not take the entry (it reports another model, or none), and the remedy of `VSUP_VIBE_VERSION_UNSUPPORTED` says what to do for each check that raises it: a version below the configured minimum, a pin-manifest failure, or installed files that do not match.
 - A configuration with a known setting in the wrong table (for example `vibe_pin_manifest` appended after `[experimental]`) is still refused, and the error now names the setting and the table it belongs in.
 - The no-inference preparation fails when Vibe's `config/read` reports no hook count or no skill count, as every run already does. Before, preparation read a missing count as zero and could pass a worker that each run then rejected.
 

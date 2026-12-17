@@ -95,7 +95,7 @@ describe('doctor on a fresh install without a pin manifest', () => {
     const fake = await makeFakeVibeEnvironment(dir);
     const manifest = path.join(data, 'vibe-pin-manifest.json');
     const config = { ...TEST_CONFIG, allowedWorkspaceRoots: [workspace], paths: { vibe: fake.vibeShim, vibePinManifest: manifest } };
-    return { data, manifest, config };
+    return { data, manifest, config, site: fake.site };
   }
 
   it('warns and passes when no earlier pin record exists', async () => {
@@ -103,6 +103,22 @@ describe('doctor on a fresh install without a pin manifest', () => {
     const report = await runDoctor(box.config, { dataDir: box.data, configPath: path.join(box.data, 'config.toml') }, { codex: { skip: true } });
     expect(vibeCheck(report)).toMatchObject({ ok: true, status: 'warning', message: expect.stringContaining('first readiness check writes it') });
     expect(report.ok).toBe(true);
+  });
+
+  it('fails when an installed file differs from its RECORD hash, since readiness could not write the pin', async () => {
+    const box = await freshInstall();
+    await writeFile(path.join(box.site, 'vibe', '__init__.py'), '__version__ = "changed"\n');
+    const report = await runDoctor(box.config, { dataDir: box.data, configPath: path.join(box.data, 'config.toml') }, { codex: { skip: true } });
+    expect(vibeCheck(report)).toMatchObject({ ok: false, message: expect.stringContaining('the first readiness check cannot write one') });
+    expect(report.ok).toBe(false);
+  });
+
+  it('fails when a preparation receipt remains beside the missing manifest', async () => {
+    const box = await freshInstall();
+    await writeFile(path.join(box.data, 'preparation-receipt.json'), '{}');
+    const report = await runDoctor(box.config, { dataDir: box.data, configPath: path.join(box.data, 'config.toml') }, { codex: { skip: true } });
+    expect(vibeCheck(report)).toMatchObject({ ok: false, message: expect.stringContaining('does not exist') });
+    expect(report.ok).toBe(false);
   });
 
   it('fails when pin history remains beside the missing manifest', async () => {
