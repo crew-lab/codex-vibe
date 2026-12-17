@@ -410,7 +410,7 @@ export const REMEDIATION: Record<SupervisorErrorCode, string> = {
   VSUP_ATTEMPT_CONSUMED: "This grant's attempt was already used; a grant covers one start. If a run used it, keep that run's evidence, and its result (retry_after_seconds or error.remediation) decides whether the request is started again. If the start failed before a run existed, start the request again without ids or register a new grant.",
   VSUP_CONFIG_INVALID: "Correct the reported config.toml field and try again.",
   VSUP_VIBE_NOT_FOUND: "Install Vibe or set paths.vibe to its executable; the vibe-app-server executable must sit next to it or be set as paths.app_server.",
-  VSUP_VIBE_VERSION_UNSUPPORTED: `Install a stable Vibe version at or above ${SUPPORTED_VIBE}, or set paths.vibe to its executable; for a pin-manifest failure (details.reason) check paths.vibe_pin_manifest and write the manifest on this machine with \`vibe-supervisor pin-manifest\`.`,
+  VSUP_VIBE_VERSION_UNSUPPORTED: `Install a stable Vibe version at or above the configured minimum (vibe_version, default ${SUPPORTED_VIBE}), or set paths.vibe to its executable; for a pin-manifest failure (details.reason) check paths.vibe_pin_manifest and write the manifest on this machine with \`vibe-supervisor pin-manifest\`.`,
   VSUP_ANTIGRAVITY_NOT_FOUND: "Install Antigravity CLI (agy) or set paths.antigravity to its executable.",
   VSUP_ANTIGRAVITY_EXEC_FAILED: "Inspect Antigravity diagnostics and start a new run.",
   VSUP_AUTH_REQUIRED: "Sign in to Vibe or configure its supported authentication.",
@@ -441,7 +441,7 @@ export const REMEDIATION: Record<SupervisorErrorCode, string> = {
 
 export const REASON_REMEDIATION = {
   provider_refused: "Set vibe_model in config.toml to a model this provider account can use, restart the supervisor, then authorize and start a new run. An unchanged request on the same model is refused the same way.",
-  model_not_selected: "The supervisor writes this model's entry into the run's private Vibe configuration and names it as the active model, and Vibe runs another one. No setting fixes this; it needs a supervisor fix. Report the installed Vibe version and this error.",
+  model_not_selected: "The supervisor writes this model's entry into the run's private Vibe configuration and names it as the active model, and Vibe did not take the entry (it reports another model, or none). No setting fixes this; it needs a supervisor fix. Report the installed Vibe version and this error.",
   provider_usage_limit: "Top up the provider account behind MISTRAL_API_KEY, then authorize and start a new run. Until then every run fails the same way.",
   credential_unavailable: "No request reached the provider. Wait until the credential can be read again (for example once the computer is awake), then authorize the same request again and start a new run.",
   pricing_unavailable: "No supervisor setting causes this: the supervisor gives Vibe no price budget. Report details.message and details.error_code with the installed Vibe version; until Vibe reports a price for the model or stops applying a budget, a new run on this model fails the same way.",

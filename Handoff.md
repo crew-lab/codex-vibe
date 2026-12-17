@@ -35,6 +35,7 @@ Written and tested with the fake worker only, in 2.2.3 on `main`:
 
 - a start whose written model entry Vibe did not take fails before the first turn;
 - thinking `high` for edits on the new default model;
+- setup and doctor on a fresh install: a pin manifest that does not exist yet, with no earlier pin record, is a warning and the exit code is 0;
 - a start without a grant: the start request is its own authorization (owner, 2026-12-17), readiness no longer gives a `task authorize` command, and the skill's dispatch is readiness, then the start;
 - a failed run that may be started again once carries `retry_after_seconds`, and the skill starts it once more;
 - a preparation that fails gives Vibe's own issue text whole and names the settings the new version added or removed;
