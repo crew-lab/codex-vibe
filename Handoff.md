@@ -6,9 +6,9 @@
 
 - **Released:** v2.2.1 (2026-11-15) ([changelog](CHANGELOG.md)). It cannot run on a current Vibe. `agy` remains opt-in and experimental.
 - **2.2.3 is the next and only release** (owner, 2026-12-16). 2.2.2 was never published; its changes are part of 2.2.3, and the branch `release/2.2.2` is deleted after 2.2.3 ships.
-- **The build commit is `522fc21`** (2026-12-17). The changelog is dated and every change planned for 2.2.3 is in it. Until the tag nothing that goes into the archive changes: only this page, `planning/` and `research/` move on `main`. A fault that cannot wait reopens it, and the worker steps start again from the build.
+- **The build commit is `b1542bc`** (2026-12-17). It replaces `522fc21`, which only dated the changelog: the Node minimum came after it. Every change planned for 2.2.3 is in it. Until the tag nothing that goes into the archive changes: only this page, `planning/` and `research/` move on `main`. A fault that cannot wait reopens it, and the worker steps start again from the build.
 - **On the worker an earlier 2.2.3 archive ran on Vibe 3.2.4** (2026-12-16): the plain GLM Free probe, native readiness and one stock review passed ([trial report](research/evidence/vibe-324-package-223-20261216/README.md)). That archive is not the release. Written since: the invalid-model error, cost limits refused, the misplaced-setting message, a start without a grant, and setup on a fresh install.
-- **CI:** the last run in which both Node jobs ran is `e32074c`, and it passed. Later runs were cancelled for want of a macOS runner, so no test ran in them.
+- **Node 24.24.0 is the minimum** (owner, 2026-12-17); Node 20 is no longer supported. CI is one job on Node 24.24.0 from the build commit on, and no run has finished on it yet. The last complete run before it is `e32074c`, on Node 20 and 24, and it passed; later runs were cancelled for want of a macOS runner.
 - **An installed 2.2.3 archive qualified on Vibe 3.2.0** (built at `cd44043`, 2026-12-02 and 12-03): it prepared itself, passed the pack 4 of 4, and passed a review and an edit through the Codex command line.
 
 ## What works
@@ -91,13 +91,13 @@ The 2.2.1 release candidate was built and verified on the worker machine on 2026
 
 ### On the worker machine
 
-Everything below runs on the archive built from `522fc21`. The checksums of that archive go into every record, because the archive that passes is the release.
+Everything below runs on the archive built from `b1542bc`. The checksums of that archive go into every record, because the archive that passes is the release.
 
 **When to stop (owner, 2026-12-17).** Stop when a result under test fails: a step below that does not give the result it names. An obstacle in your own install (a path, a stale workspace root, a file permission, a misplaced setting that the message explains) is not a result: fix it, write into the record what it was and what you changed, and go on. The owner is needed for a Codex restart, a key or a decision. If the same obstacle comes a second time, report it as a finding.
 
 Record every run with `quality-pack.mjs record` when it happens, failed runs included, and commit the records under `research/evidence/`.
 
-1. **Build and install.** Check out `522fc21`, then `npm ci` and `npm run package:rc` ([below](#build-install-and-prepare)). Install the archive in a new prefix. Give it a new, empty configuration directory and let the supervisor write the file; do not copy an earlier configuration and do not append lines to one (both configuration stops of 2026-12-16 came from that):
+1. **Build and install.** The minimum Node is now 24.24.0 (owner, 2026-12-17); this machine has run 24.21.0 and 24.22.1, so update Node first, and build, install and register with that Node. Check out `b1542bc`, then `npm ci` and `npm run package:rc` ([below](#build-install-and-prepare)). Install the archive in a new prefix. Give it a new, empty configuration directory and let the supervisor write the file; do not copy an earlier configuration and do not append lines to one (both configuration stops of 2026-12-16 came from that):
 
    ```bash
    vibe-supervisor setup --workspace "$WORKSPACE" --config "$CANDIDATE_HOME/config.toml" --yes
@@ -132,7 +132,7 @@ Copy-rules stays open in the owning project.
 
 The order and the reason for each step are in the [development strategy](planning/development-strategy.md#what-we-work-on).
 
-1. **Release 2.2.3** once steps 1 to 6 above pass: the tag `v2.2.3` goes on `522fc21`, not on the tip of `main`, and the archive the worker tested is published from the worker machine, on the owner's word. It also needs one CI run in which both Node jobs ran and passed, on `522fc21` or on a later commit with the same packaged files. Then `release/2.2.2` is deleted and 2.2.4 is opened in the changelog.
+1. **Release 2.2.3** once steps 1 to 6 above pass: the tag `v2.2.3` goes on `b1542bc`, not on the tip of `main`, and the archive the worker tested is published from the worker machine, on the owner's word. It also needs one CI run that ran and passed, on `b1542bc` or on a later commit with the same packaged files. Then `release/2.2.2` is deleted and 2.2.4 is opened in the changelog.
 2. **Remove what the cost-limit refusal left unreachable:** the budget admission check, `VSUP_BUDGET_EXCEEDED`, the `price_limit` stop and the cost ceilings. Old records may carry `price_limit`, so reading it stays.
 3. **The skill's templates and correction procedure as reference files.** The skill has about 2,000 bytes left under its size limit.
 4. **A worker rule that spellings agree** where an option, key or field is defined, parsed and used, as its own five-run set.
@@ -143,7 +143,7 @@ The order and the reason for each step are in the [development strategy](plannin
 
 ## Build, install and prepare
 
-On a Mac with Apple silicon, Node 20.19 or later and Git:
+On a Mac with Apple silicon, Node 24.24.0 or later and Git:
 
 ```bash
 git clone https://github.com/crew-lab/codex-vibe.git vibe-supervisor && cd vibe-supervisor && npm ci && npm run verify:release
