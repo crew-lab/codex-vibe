@@ -6,6 +6,7 @@ import { parse } from 'smol-toml';
 import { runCli } from '../../src/cli.js';
 import { runSetup } from '../../src/cli/setup.js';
 import { minimumVibe } from './support/vibe-versions.js';
+import { makeFakeVibeEnvironment } from './support/fake-vibe-environment.js';
 
 const dirs: string[] = [];
 const output: string[] = [];
@@ -68,6 +69,17 @@ describe('setup', () => {
     const box = await sandbox(); capture();
     await runCli(['setup', '--workspace', box.workspace]);
     expect(output.join('')).not.toMatch(/^PASS /m);
+  }, 60_000);
+
+  it('exits 0 on a fresh install whose pin manifest the first readiness check will write', async () => {
+    const hostPath = process.env.PATH ?? '';
+    const box = await sandbox({ withVibe: false });
+    const fake = await makeFakeVibeEnvironment(path.dirname(box.data));
+    vi.stubEnv('PATH', `${path.dirname(fake.vibeShim)}${path.delimiter}${hostPath}`);
+    capture();
+    await runCli(['setup', '--workspace', box.workspace, '--yes']);
+    expect(output.join('')).toMatch(/^WARN vibe: No pin manifest yet/m);
+    expect(process.exitCode).toBeUndefined();
   }, 60_000);
 
   it('registers isolated Codex storage by default and is idempotent on a second run', async () => {

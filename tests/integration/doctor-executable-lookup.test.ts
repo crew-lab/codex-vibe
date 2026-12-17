@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { TEST_CONFIG } from '../unit/support/test-config.js';
 import { runDoctor } from '../../src/diagnostics/doctor.js';
+import { makeFakeVibeEnvironment } from '../unit/support/fake-vibe-environment.js';
 
 const dirs: string[] = [];
 const savedCwd = process.cwd();
@@ -83,5 +84,32 @@ describe('doctor executable lookup', () => {
       const report = await runDoctor({ ...TEST_CONFIG, allowedWorkspaceRoots: ['~/project'], paths: { vibe: 'vibe', vibePinManifest: '/unused/manifest.json' } });
       expect(report.checks.find((check) => check.name === 'workspace-roots')).toMatchObject({ ok: true, message: expect.stringContaining('1/1') });
     } finally { if (savedHomeVar === undefined) delete process.env.HOME; else process.env.HOME = savedHomeVar; }
+  });
+});
+
+describe('doctor on a fresh install without a pin manifest', () => {
+  async function freshInstall() {
+    const dir = await tempDir();
+    const data = path.join(dir, 'data'); await mkdir(data, { mode: 0o700 });
+    const workspace = path.join(dir, 'work'); await mkdir(workspace);
+    const fake = await makeFakeVibeEnvironment(dir);
+    const manifest = path.join(data, 'vibe-pin-manifest.json');
+    const config = { ...TEST_CONFIG, allowedWorkspaceRoots: [workspace], paths: { vibe: fake.vibeShim, vibePinManifest: manifest } };
+    return { data, manifest, config };
+  }
+
+  it('warns and passes when no earlier pin record exists', async () => {
+    const box = await freshInstall();
+    const report = await runDoctor(box.config, { dataDir: box.data, configPath: path.join(box.data, 'config.toml') }, { codex: { skip: true } });
+    expect(vibeCheck(report)).toMatchObject({ ok: true, status: 'warning', message: expect.stringContaining('first readiness check writes it') });
+    expect(report.ok).toBe(true);
+  });
+
+  it('fails when pin history remains beside the missing manifest', async () => {
+    const box = await freshInstall();
+    await mkdir(path.join(box.data, 'pin-history'));
+    const report = await runDoctor(box.config, { dataDir: box.data, configPath: path.join(box.data, 'config.toml') }, { codex: { skip: true } });
+    expect(vibeCheck(report)).toMatchObject({ ok: false, message: expect.stringContaining('does not exist') });
+    expect(report.ok).toBe(false);
   });
 });

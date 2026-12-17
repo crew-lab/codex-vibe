@@ -9,6 +9,7 @@ import { configFingerprint, executableSearchPath, getDataDir, resolveConfigSelec
 import { inspectOwnerLock } from '../core/owner-lock.js';
 import type { BackendKind, SupervisorBackend, SupervisorConfig } from '../contracts.js';
 import { APP_VERSION } from '../version.js';
+import { hasEarlierPinRecords } from '../preparation/worker-refresh.js';
 import { nodeVersionAtLeast } from '../runtime/node-version.js';
 import { CODEX_TOOL_TIMEOUT_SECONDS, DEFAULT_SERVER_NAME, MAX_TOOL_WAIT_SECONDS, MIN_CODEX_TOOL_TIMEOUT_SECONDS, codexConfigFile, installationLaunch, readCodexServers, type CodexLaunch, type CodexScope } from '../cli/codex.js';
 
@@ -83,11 +84,14 @@ async function antigravityCheck(config: SupervisorConfig, injected: SupervisorBa
   return { name: 'antigravity', ok: false, ...(capabilities.version ? { version: capabilities.version } : {}), message: `Antigravity CLI (agy) could not be verified: ${capabilities.details?.error ?? 'not found'}${code}` };
 }
 
-async function appServerCheck(config: SupervisorConfig, injected: SupervisorBackend | undefined): Promise<DoctorCheck> {
+async function appServerCheck(config: SupervisorConfig, injected: SupervisorBackend | undefined, preparationDataDir: string): Promise<DoctorCheck> {
   const backend = injected ?? new (await import('../backends/app-server.js')).AppServerBackend(config);
   const capabilities = await backend.probe();
   if (capabilities.available) {
     return { name: 'vibe', ok: true, status: 'ok', ...(capabilities.version ? { version: capabilities.version } : {}), message: `The installed vibe-app-server matches the pinned manifest for Vibe ${capabilities.version}; the installed files were hashed and Vibe was not launched.` };
+  }
+  if (capabilities.details?.pin_reason === 'manifest-missing' && !await hasEarlierPinRecords(config, preparationDataDir)) {
+    return { name: 'vibe', ok: true, status: 'warning', message: `No pin manifest yet at ${config.paths?.vibePinManifest}; the first readiness check writes it for the installed Vibe when every file matches its RECORD hash, or write it now with \`vibe-supervisor pin-manifest\`.${capabilities.executable ? ` (vibe-app-server: ${capabilities.executable})` : ''}` };
   }
   const reason = typeof capabilities.details?.reason === 'string' ? capabilities.details.reason : 'The app-server pin check failed.';
   const code = typeof capabilities.details?.code === 'string' ? ` [${capabilities.details.code}]` : '';
@@ -232,6 +236,8 @@ async function isFile(file: string): Promise<boolean> {
 
 export async function runDoctor(config: SupervisorConfig, provenance?: { configPath?: string; configSource?: 'explicit' | 'environment' | 'default'; dataDir?: string; fingerprint?: string }, dependencies: DoctorDependencies = {}): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
+  const dataDir = provenance?.dataDir ?? getDataDir();
+  const selectedConfig = provenance?.configPath ?? path.join(dataDir, 'config.toml');
   checks.push(nodeRuntimeCheck(process.versions.node));
   checks.push({ name: 'platform', ok: true, version: `${process.platform} ${os.arch()}`, message: `Detected ${process.platform} on ${os.arch()}.` });
   const tmpRoot = await mkdtemp(path.join(await realpath(os.tmpdir()), 'vsup-doctor-'));
@@ -250,7 +256,7 @@ export async function runDoctor(config: SupervisorConfig, provenance?: { configP
       try { checks.push(await antigravityCheck(config, dependencies.backend)); }
       catch { checks.push({ name: 'antigravity', ok: false, message: 'The Antigravity CLI probe could not be completed.' }); }
     } else {
-      try { checks.push(await appServerCheck(config, dependencies.backend)); }
+      try { checks.push(await appServerCheck(config, dependencies.backend, path.dirname(selectedConfig))); }
       catch { checks.push({ name: 'vibe', ok: false, message: 'The vibe-app-server pin check could not be completed.' }); }
     }
     const codex = findExecutable('codex').path;
@@ -264,7 +270,6 @@ export async function runDoctor(config: SupervisorConfig, provenance?: { configP
     try { const canonical = await realpath(expandHome(root)); if ((await stat(canonical)).isDirectory() && isPathWithinRoot(canonical, canonical)) validRoots++; } catch { /* invalid workspace roots are reported below */ }
   }
   checks.push({ name: 'workspace-roots', ok: config.allowedWorkspaceRoots.length > 0 && validRoots === config.allowedWorkspaceRoots.length, message: `${validRoots}/${config.allowedWorkspaceRoots.length} allowed workspace root(s) resolve to existing directories.` });
-  const dataDir = provenance?.dataDir ?? getDataDir();
   try {
     const entry = await lstat(dataDir);
     if (entry.isSymbolicLink()) throw new Error('Supervisor data directory must not be a symlink.');
@@ -283,7 +288,6 @@ export async function runDoctor(config: SupervisorConfig, provenance?: { configP
     else checks.push({ name: 'lock', ok: true, message: `The data directory lock belongs to pid ${lock.pid}, which is gone or was reused (stale); the next supervisor start takes it over.` });
   } catch { checks.push({ name: 'lock', ok: false, message: 'The supervisor owner lock could not be inspected.' }); }
   checks.push({ name: 'authentication', ok: true, status: 'unverified', message: 'The Mistral credential is resolved from the environment or the macOS Keychain when a run starts; doctor does not read it.' });
-  const selectedConfig = provenance?.configPath ?? path.join(dataDir, 'config.toml');
   if (dependencies.codex?.skip !== true) checks.push(...await codexRegistrationChecks(config, selectedConfig, dependencies.codex ?? {}));
   try { await import('@modelcontextprotocol/server'); checks.push({ name: 'mcp-server', ok: true, message: 'The MCP SDK dependency is installed.' }); }
   catch { checks.push({ name: 'mcp-server', ok: false, message: 'The MCP SDK dependency is unavailable.' }); }

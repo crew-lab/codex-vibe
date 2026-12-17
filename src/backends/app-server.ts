@@ -1207,7 +1207,8 @@ export class AppServerBackend implements SupervisorBackend {
       return { available: true, backend: this.kind, executable, version: verified.pin?.vibeVersion ?? this.expectedVersion(), details: { reason: 'The installed Vibe matches the pinned manifest.' } };
     } catch (error) {
       const failure = toSupervisorError(error, []);
-      return { available: false, backend: this.kind, ...(executable ? { executable } : {}), details: { reason: failure.message, code: failure.code } };
+      const pinReason = failure.details?.reason;
+      return { available: false, backend: this.kind, ...(executable ? { executable } : {}), details: { reason: failure.message, code: failure.code, ...(typeof pinReason === 'string' ? { pin_reason: pinReason } : {}) } };
     }
   }
 
