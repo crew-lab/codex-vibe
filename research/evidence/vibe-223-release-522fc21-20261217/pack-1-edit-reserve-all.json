@@ -1,0 +1,53 @@
+{
+  "task": "edit-reserve-all",
+  "task_hash_matched": true,
+  "passed": false,
+  "checks": [],
+  "not_checked": "the run ended failed and the export has no changes.patch",
+  "stop_reason": null,
+  "execution_state": "failed",
+  "answer_present": false,
+  "duration_seconds": 3.2,
+  "error": {
+    "code": "VSUP_BACKEND_ERROR",
+    "reason": "provider_refused",
+    "error_code": "invalid_api_key",
+    "retryable": false
+  },
+  "warnings": [],
+  "verification_status": "incomplete",
+  "retries": {
+    "count": 0,
+    "last_category": null
+  },
+  "usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "cached_tokens": 0,
+    "model_calls": 1,
+    "tool_calls": {
+      "executed": 0,
+      "deniedByHandler": 0,
+      "deniedByPolicy": 0
+    },
+    "tool_calls_by_kind": {
+      "reads": 0,
+      "writes": 0,
+      "edits": 0,
+      "other": 0,
+      "denied": 0
+    }
+  },
+  "thinking": {
+    "requested": "high",
+    "status": "matched",
+    "observed": [
+      "high"
+    ]
+  },
+  "supervisor_version": "2.2.3",
+  "worker": {
+    "backend": "app-server",
+    "version": "3.2.4"
+  }
+}

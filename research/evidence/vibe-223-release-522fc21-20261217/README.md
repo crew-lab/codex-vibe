@@ -41,3 +41,9 @@ Run `8fb2961f-f984-49f1-b335-ea24b862dcb4` used an independent temporary supervi
 - The owner signed in to Vibe again. Resuming `edit-reserve-all` on the same candidate still returned `VSUP_AUTH_REQUIRED` at readiness, with credential status `not-found`.
 - A presence-only check found `MISTRAL_API_KEY` unset in the trial environment and neither documented macOS Keychain entry present. No credential value was read or recorded.
 - No worker run started. Round 1 remains at three passing tasks, with `edit-reserve-all` and subsequent trials pending.
+
+### Round 1 completed after API-key setup
+
+- Readiness and admission succeeded after the owner configured Vibe explicitly with an API key. The resumed `edit-reserve-all` run `dc02cfa7-a1cd-4c23-9183-6d72d112d73b` reached the provider and ended in 3.2 seconds.
+- The provider returned HTTP 403: `The model provider refused this request: This model is not available in your subscription tier`. The supervisor named `zai-glm-5-3-flash-vibe-free`, classified the refusal as `provider_refused`, and marked it non-retryable. The run was closed and [recorded](pack-1-edit-reserve-all.json).
+- Round 1 has three passing tasks and one provider refusal. Stopped on the model-access blocker; no second pack, hard edit, or later trial ran. The two-pack quality threshold has not been evaluated. The result establishes model availability for the credential used by this run, not the quality of an edit.
