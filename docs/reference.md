@@ -112,7 +112,7 @@ Every run record (`meta.json`, `runs list`, `runs show`) and full result carries
 
 ## Configuration
 
-The configuration is strict TOML. The starter allowlist is empty. Keys the supervisor does not define, including concurrency, idle-session TTL and ACP paths, are errors, and a file without `paths.vibe_pin_manifest` is refused for runs with `VSUP_CONFIG_INVALID`. `setup` adds the default path (`vibe-pin-manifest.json` next to the config) when it creates a config or resolves executables and says to write the manifest with `pin-manifest` before the first run.
+The configuration is strict TOML. The starter allowlist is empty. Keys the supervisor does not define, including concurrency, idle-session TTL and ACP paths, are errors; a known setting found in the wrong table is named with the table it belongs in, and a file without `paths.vibe_pin_manifest` is refused for runs with `VSUP_CONFIG_INVALID`. `setup` adds the default path (`vibe-pin-manifest.json` next to the config) when it creates a config or resolves executables and says to write the manifest with `pin-manifest` before the first run.
 
 | Key | Meaning |
 |---|---|

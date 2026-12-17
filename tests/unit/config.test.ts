@@ -55,6 +55,15 @@ describe("supervisor config", () => {
     expect(() => validateConfig({ ...base, security: { allow_shell_in_review: true } })).toThrow(/security/);
   });
 
+  it("says where a known setting belongs when it sits in another table", () => {
+    expect(() => validateConfig({ ...base, experimental: { vibe_pin_manifest: "/data/vibe-pin-manifest.json" } }))
+      .toThrow("vibe_pin_manifest is under [experimental], where it is not a setting; move it to [paths].");
+    expect(() => validateConfig({ ...base, paths: { vibe_model: "some-model" } }))
+      .toThrow("vibe_model is under [paths], where it is not a setting; move it to the top of the file, above the first table.");
+    expect(() => validateConfig({ ...base, paths: { made_up: 1 } })).not.toThrow(/move it to/);
+    expect(() => validateConfig({ ...base, paths: { made_up: 1 } })).toThrow(/made_up/);
+  });
+
   it("rejects options that no longer exist", () => {
     expect(() => validateConfig({ ...base, max_queued_runs: 8 })).toThrow(/max_queued_runs/);
     expect(() => validateConfig({ ...base, retention: { preserve_failed_runs: false } })).toThrow(/preserve_failed_runs/);

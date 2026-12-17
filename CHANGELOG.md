@@ -47,6 +47,7 @@ The supervisor repairs what it can prove safe, stops only for what needs the own
 
 ### Fixed
 
+- A configuration with a known setting in the wrong table (for example `vibe_pin_manifest` appended after `[experimental]`) is still refused, and the error now names the setting and the table it belongs in.
 - The no-inference preparation fails when Vibe's `config/read` reports no hook count or no skill count, as every run already does. Before, preparation read a missing count as zero and could pass a worker that each run then rejected.
 
 ### Removed

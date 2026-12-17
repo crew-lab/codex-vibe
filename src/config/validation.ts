@@ -134,12 +134,40 @@ function normalizeBudgets(input: Record<string, { max_cost_usd_per_day?: number 
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
+function settingHomes(): Map<string, string[]> {
+  const homes = new Map<string, string[]>();
+  const add = (key: string, home: string): void => { homes.set(key, [...(homes.get(key) ?? []), home]); };
+  for (const [name, field] of Object.entries(baseSchema.shape)) {
+    let inner: z.ZodType = field;
+    while ("innerType" in inner.def) inner = inner.def.innerType as z.ZodType;
+    if (!(inner instanceof z.ZodObject)) { add(name, "the top of the file, above the first table"); continue; }
+    for (const key of Object.keys(inner.shape)) add(key, `[${name}]`);
+  }
+  return homes;
+}
+
+function misplacedKeyNotes(error: z.ZodError): string[] {
+  const homes = settingHomes();
+  const notes: string[] = [];
+  for (const issue of error.issues) {
+    if (issue.code !== "unrecognized_keys") continue;
+    const found = issue.path.length === 0 ? "the top of the file" : `[${issue.path.join(".")}]`;
+    for (const key of issue.keys) {
+      const home = homes.get(key);
+      if (home !== undefined) notes.push(`${key} is under ${found}, where it is not a setting; move it to ${home.join(" or ")}.`);
+    }
+  }
+  return notes;
+}
+
 export interface ValidateConfigOptions {
   requirePinManifest?: boolean;
 }
 
 export function validateConfig(input: unknown, home = process.env.HOME ?? process.env.USERPROFILE ?? homedir(), options: ValidateConfigOptions = {}): SupervisorConfig {
-  const parsed = (options.requirePinManifest === false ? baseSchema : strictSchema).parse(input);
+  const result = (options.requirePinManifest === false ? baseSchema : strictSchema).safeParse(input);
+  if (!result.success) throw new Error([...misplacedKeyNotes(result.error), result.error.message].join(" "));
+  const parsed = result.data;
   const expandedRoots = new Map<string, string>();
   for (const root of parsed.allowed_workspace_roots) {
     let expanded: string;

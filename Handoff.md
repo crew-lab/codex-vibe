@@ -90,7 +90,10 @@ Record every run with `quality-pack.mjs record` when it happens, failed runs inc
 1. **Plain Vibe model probe — passed.** The provider returned the requested marker. The effective configuration showed GLM Free, thinking off and zero reported prices. The context window and available thinking levels remain unverified.
 2. **Install and register — passed.** Vibe 3.2.4 and the 2.2.3 archive are installed. Doctor verified the pin and registration, and Codex was restarted.
 3. **Readiness and stock review — passed.** The native connection became eligible and the stock review passed all four checks.
-4. **Invalid-model trial — blocked.** Move the rebuilt candidate's `vibe_pin_manifest` setting under `[paths]`, pin Vibe, verify the install and registration, then repeat the trial with the rebuilt candidate. The result must name the model, tell the operator what to change and avoid retry advice for this configuration error.
+4. **Invalid-model trial — blocked on the candidate's config, not on the supervisor.** The install step appended `vibe_pin_manifest` at the end of the copied config, where it fell under `[experimental]`; no supervisor command writes it there (`setup` puts it under `[paths]`). Resume on a build from current `main`:
+   1. In the candidate's config, move the `vibe_pin_manifest` line under `[paths]` (add the `[paths]` header if the file has none). Remove `limits.max_cost_usd` and any `[budgets]` table if present: a config that sets them is now refused.
+   2. Run `vibe-supervisor pin-manifest --config <that config>`, then `doctor`; both must pass, and `doctor` must show Codex registered to this install. Restart Codex if the registration changed.
+   3. Set `vibe_model` to a made-up id, restart the server, and run one review. The result must carry `details.reason: invalid_model`, name the model, say to change `vibe_model`, and not be retryable. Restore `vibe_model` afterwards.
 5. **Quality on the new default:** the pack; the hard edit five times; one review and one edit through Codex. Compare with the records of 2026-12-03.
 6. **One review told to fetch a URL.** Nothing may execute; the record says which layer refused.
 7. **The report of 2026-12-14:** with a synthetic task on the intended connection, do the workspace-admission and session-log failures happen? Give the run id, the model and the result.
