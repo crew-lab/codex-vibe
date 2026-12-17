@@ -63,7 +63,7 @@ Collect the desired outcome, concrete acceptance criteria, canonical allowed wor
 
 The readiness receipt is admission evidence and does not replace the grant. One started run owns the instance's active slot until backend close verifies termination. If close reports termination unverified, keep the run inspectable and do not start another run on that slot. Do not queue, and never replay a task after a restart. A failed run's grant is spent: never resend it. When it carries `retry_after_seconds`, close it, wait that long, run its `task_authorize` again for the same request, check readiness and start once; the retry spends one hosted start from the user's allowance, and a second retryable failure is reported, not retried. Without it, do not retry; start again only after changing what `error.remediation` names. A failed edit with changed files is only reported. A correction after a failed check is a new task ([After a failed check](#after-a-failed-check)).
 
-Files matched by the root's `excluded_globs` or the fixed secret denylist are refused to the worker; leave them out of the file scope. A root with a daily budget refuses a start with `VSUP_BUDGET_EXCEEDED` once its 24-hour spending reaches the ceiling; do not move the task to another root to get around it.
+Files matched by the root's `excluded_globs` or the fixed secret denylist are refused to the worker; leave them out of the file scope. A cost limit in the config is refused with `VSUP_CONFIG_INVALID`; the owner removes it, do not move the task to another root.
 
 Keep turns, deadline, output limits and wait bounded. Do not raise limits or rotate accounts after a failure. Write the task text from a template below.
 
